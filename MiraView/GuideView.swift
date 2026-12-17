@@ -57,18 +57,25 @@ struct GuideView: View {
                         }
                     }
                     ToolbarItem(placement: .navigationBarTrailing) {
-                        Button {
-                            Task { await reload() }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
+                        if guide.isLoading || guide.isLoadingMore {
+                            ProgressView()
+                        } else {
+                            Button {
+                                Task { await reload() }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                            }
                         }
-                        .disabled(guide.isLoading)
                     }
                     ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
                 }
         }
         .task(id: "\(epgstationURL)|\(days)") {
+            guide.setShowSubchannels(showSubchannels)
             await reload()
+        }
+        .onChange(of: showSubchannels) { newValue in
+            guide.setShowSubchannels(newValue)
         }
         .sheet(item: $selection) { selection in
             ProgramDetailView(program: selection.program, channel: selection.channel, guide: guide) { channelId in
@@ -87,7 +94,7 @@ struct GuideView: View {
 
     @ViewBuilder
     private var content: some View {
-        let schedules = guide.visibleSchedules(showSubchannels: showSubchannels)
+        let schedules = guide.visible
         if epgstationURL.normalizedBaseURL == nil {
             MessageView(icon: "calendar",
                         title: "EPGStationが未設定です",
@@ -243,157 +250,6 @@ struct GuideListView: View {
                      title: GuideFormat.day.string(from: day),
                      programs: (grouped[day] ?? []).sorted { $0.startAt < $1.startAt })
         }
-    }
-}
-
-// MARK: - iPad: channels × time grid
-
-struct GuideGridView: View {
-    let schedules: [EPGSchedule]
-    let states: [Int64: ReserveState]
-    let rangeStart: Date
-    let rangeEnd: Date
-    let onSelect: (EPGProgram, EPGChannel) -> Void
-
-    private let columnWidth: CGFloat = 170
-    private let timeWidth: CGFloat = 44
-    private let headerHeight: CGFloat = 36
-    private let pointsPerMinute: CGFloat = 3
-
-    private var totalHeight: CGFloat {
-        y(for: rangeEnd)
-    }
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            VStack(alignment: .leading, spacing: 0) {
-                // チャンネル名（縦スクロールしても上に残る）
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: timeWidth, height: headerHeight)
-                    ForEach(schedules) { schedule in
-                        Text(schedule.channel.name)
-                            .font(.footnote.weight(.bold))
-                            .lineLimit(1)
-                            .frame(width: columnWidth, height: headerHeight)
-                            .background(Color(.secondarySystemBackground))
-                            .overlay(alignment: .trailing) { Divider() }
-                    }
-                }
-                Divider()
-                ScrollView(.vertical) {
-                    HStack(alignment: .top, spacing: 0) {
-                        timeColumn
-                        ForEach(schedules) { schedule in
-                            column(schedule)
-                        }
-                    }
-                    .overlay(alignment: .topLeading) {
-                        TimelineView(.everyMinute) { context in
-                            nowLine(context.date)
-                        }
-                        .allowsHitTesting(false)
-                    }
-                }
-            }
-        }
-    }
-
-    private func y(for date: Date) -> CGFloat {
-        CGFloat(date.timeIntervalSince(rangeStart) / 60) * pointsPerMinute
-    }
-
-    private var timeColumn: some View {
-        let hours = max(Int(rangeEnd.timeIntervalSince(rangeStart) / 3600), 0)
-        return ZStack(alignment: .topLeading) {
-            Color(.secondarySystemBackground)
-                .frame(width: timeWidth, height: totalHeight)
-            ForEach(0..<hours, id: \.self) { i in
-                let date = rangeStart.addingTimeInterval(Double(i) * 3600)
-                let hour = Calendar.current.component(.hour, from: date)
-                VStack(spacing: 0) {
-                    if hour == 4 || i == 0 {
-                        Text(GuideFormat.day.string(from: date))
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("\(hour)")
-                        .font(.headline.monospacedDigit())
-                }
-                .frame(width: timeWidth, height: 60 * pointsPerMinute, alignment: .top)
-                .padding(.top, 4)
-                .overlay(alignment: .top) { Divider() }
-                .offset(y: CGFloat(i) * 60 * pointsPerMinute)
-            }
-        }
-        .frame(width: timeWidth, height: totalHeight, alignment: .topLeading)
-    }
-
-    private func column(_ schedule: EPGSchedule) -> some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear.frame(width: columnWidth, height: totalHeight)
-            ForEach(schedule.programs) { program in
-                let top = max(y(for: program.startDate), 0)
-                let bottom = min(y(for: program.endDate), totalHeight)
-                if bottom > top {
-                    Button {
-                        onSelect(program, schedule.channel)
-                    } label: {
-                        block(program, height: bottom - top)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: columnWidth, height: bottom - top)
-                    .offset(y: top)
-                }
-            }
-        }
-        .frame(width: columnWidth, height: totalHeight, alignment: .topLeading)
-        .overlay(alignment: .trailing) { Divider() }
-    }
-
-    private func block(_ program: EPGProgram, height: CGFloat) -> some View {
-        let state = states[program.id]
-        let broadcasting = program.isBroadcasting()
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(GuideFormat.time.string(from: program.startDate))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                if height > 40 {
-                    ProgramBadges(program: program, state: state)
-                }
-            }
-            Text(program.name)
-                .font(.caption.weight(.semibold))
-                .lineLimit(height > 80 ? 4 : 2)
-        }
-        .padding(4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(background(state: state, broadcasting: broadcasting))
-        .overlay(Rectangle().stroke(Color(.separator), lineWidth: 0.5))
-        .overlay {
-            if state == .reserved || state == .conflict {
-                Rectangle().stroke(state == .conflict ? Color.orange : Color.red, lineWidth: 2)
-            }
-        }
-        .clipped()
-        .contentShape(Rectangle())
-    }
-
-    private func background(state: ReserveState?, broadcasting: Bool) -> Color {
-        if state == .reserved { return Color.red.opacity(0.12) }
-        if state == .conflict { return Color.orange.opacity(0.15) }
-        if broadcasting { return Color.green.opacity(0.10) }
-        return Color(.systemBackground)
-    }
-
-    private func nowLine(_ now: Date) -> some View {
-        let lineY = y(for: now)
-        return Rectangle()
-            .fill(Color.red)
-            .frame(height: 2)
-            .frame(maxWidth: .infinity)
-            .offset(y: lineY)
-            .opacity(lineY >= 0 && lineY <= totalHeight ? 1 : 0)
     }
 }
 

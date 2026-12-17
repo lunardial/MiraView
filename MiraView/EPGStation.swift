@@ -32,7 +32,7 @@ struct EPGProgram: Decodable, Identifiable, Hashable {
 
 struct EPGSchedule: Decodable, Identifiable {
     let channel: EPGChannel
-    let programs: [EPGProgram]
+    var programs: [EPGProgram]
     var id: Int64 { channel.id }
 }
 
@@ -136,13 +136,26 @@ extension Date {
 
 @MainActor
 final class GuideStore: ObservableObject {
-    @Published var schedules: [EPGSchedule] = []
+    @Published private(set) var schedules: [EPGSchedule] = []
+    /// 「サブチャンネルを表示」設定を反映済みの一覧（画面はこちらを使う）
+    @Published private(set) var visible: [EPGSchedule] = []
     @Published var reserveStates: [Int64: ReserveState] = [:]
     @Published var isLoading = false
+    @Published var isLoadingMore = false
     @Published var errorMessage: String?
     @Published private(set) var rangeStart = Date()
     @Published private(set) var rangeEnd = Date()
     private(set) var client: EPGStationClient?
+    private var showSubchannels = false
+
+    /// 最初に取ってすぐ表示する範囲（残りは裏で取って追加する）
+    private let firstChunk: TimeInterval = 6 * 3600
+
+    func setShowSubchannels(_ value: Bool) {
+        guard value != showSubchannels else { return }
+        showSubchannels = value
+        updateVisible()
+    }
 
     func load(baseURL: URL, days: Int) async {
         let client = EPGStationClient(baseURL: baseURL)
@@ -150,30 +163,78 @@ final class GuideStore: ObservableObject {
         let now = Date()
         let start = Self.hourFloor(now)
         let end = Self.broadcastDayStart(now).addingTimeInterval(Double(max(days, 1)) * 86_400)
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
+        let firstEnd = min(start.addingTimeInterval(firstChunk), end)
 
-        async let fetchedSchedules = client.schedules(from: start, to: end)
+        isLoading = true
+        isLoadingMore = false
+        errorMessage = nil
+
         async let fetchedLists = client.reserveLists(from: start, to: end)
+
+        // 1) 直近6時間ぶんを取って、すぐに表示する
         do {
-            let all = try await fetchedSchedules
-            schedules = all
-                .filter { ($0.channel.type ?? 1) == 1 }   // TVサービスのみ
-                .sorted {
-                    Subchannel.order(type: $0.channel.channelType, remoteKey: $0.channel.remoteControlKeyId,
-                                     serviceId: $0.channel.serviceId)
-                    < Subchannel.order(type: $1.channel.channelType, remoteKey: $1.channel.remoteControlKeyId,
-                                       serviceId: $1.channel.serviceId)
-                }
+            let first = try await client.schedules(from: start, to: firstEnd)
+            if Task.isCancelled { return }
             rangeStart = start
             rangeEnd = end
+            schedules = Self.sorted(first.filter { ($0.channel.type ?? 1) == 1 })  // TVサービスのみ
+            updateVisible()
         } catch {
+            if Task.isCancelled { return }
             schedules = []
+            updateVisible()
             errorMessage = error.localizedDescription
+            isLoading = false
+            return
         }
-        if let lists = try? await fetchedLists {
+        isLoading = false
+
+        if let lists = try? await fetchedLists, !Task.isCancelled {
             reserveStates = Self.states(from: lists)
+        }
+
+        // 2) 残りの期間を裏で取って追加する
+        guard firstEnd < end else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        guard let rest = try? await client.schedules(from: firstEnd, to: end), !Task.isCancelled else { return }
+        merge(rest)
+    }
+
+    private func merge(_ more: [EPGSchedule]) {
+        var byChannel = Dictionary(uniqueKeysWithValues: schedules.map { ($0.channel.id, $0) })
+        for schedule in more where (schedule.channel.type ?? 1) == 1 {
+            if var existing = byChannel[schedule.channel.id] {
+                let known = Set(existing.programs.map(\.id))
+                existing.programs.append(contentsOf: schedule.programs.filter { !known.contains($0.id) })
+                existing.programs.sort { $0.startAt < $1.startAt }
+                byChannel[schedule.channel.id] = existing
+            } else {
+                byChannel[schedule.channel.id] = schedule
+            }
+        }
+        schedules = Self.sorted(Array(byChannel.values))
+        updateVisible()
+    }
+
+    private func updateVisible() {
+        if showSubchannels {
+            visible = schedules
+        } else {
+            let keep = Subchannel.mainIds(schedules, type: { $0.channel.channelType },
+                                          networkId: { $0.channel.networkId },
+                                          serviceId: { $0.channel.serviceId },
+                                          id: { $0.channel.id })
+            visible = schedules.filter { keep.contains($0.channel.id) }
+        }
+    }
+
+    private static func sorted(_ schedules: [EPGSchedule]) -> [EPGSchedule] {
+        schedules.sorted {
+            Subchannel.order(type: $0.channel.channelType, remoteKey: $0.channel.remoteControlKeyId,
+                             serviceId: $0.channel.serviceId)
+            < Subchannel.order(type: $1.channel.channelType, remoteKey: $1.channel.remoteControlKeyId,
+                               serviceId: $1.channel.serviceId)
         }
     }
 
@@ -188,15 +249,6 @@ final class GuideStore: ObservableObject {
         guard let client else { return }
         try await client.addReserve(programId: program.id)
         await refreshReserves()
-    }
-
-    func visibleSchedules(showSubchannels: Bool) -> [EPGSchedule] {
-        if showSubchannels { return schedules }
-        let keep = Subchannel.mainIds(schedules, type: { $0.channel.channelType },
-                                      networkId: { $0.channel.networkId },
-                                      serviceId: { $0.channel.serviceId },
-                                      id: { $0.channel.id })
-        return schedules.filter { keep.contains($0.channel.id) }
     }
 
     private static func states(from lists: EPGReserveLists) -> [Int64: ReserveState] {
