@@ -85,7 +85,7 @@ struct PlayerView: View {
         _index = State(initialValue: startIndex)
     }
 
-    private var services: [MirakurunService] { store.services }
+    private var services: [MirakurunService] { store.visibleServices }
 
     private var current: MirakurunService? {
         services.indices.contains(index) ? services[index] : nil

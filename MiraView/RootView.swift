@@ -7,6 +7,7 @@ struct PlayerSelection: Identifiable {
 
 struct RootView: View {
     @AppStorage(AppSettings.mirakurunURLKey) private var mirakurunURL = ""
+    @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
     @StateObject private var store = ChannelStore()
     @State private var showSettings = false
     @State private var playing: PlayerSelection?
@@ -37,7 +38,11 @@ struct RootView: View {
             await reload()
         }
         .onAppear {
+            store.showSubchannels = showSubchannels
             if mirakurunURL.normalizedBaseURL == nil { showSettings = true }
+        }
+        .onChange(of: showSubchannels) { newValue in
+            store.showSubchannels = newValue
         }
     }
 
@@ -73,7 +78,7 @@ struct RootView: View {
                     Section(section.title) {
                         ForEach(section.services) { service in
                             Button {
-                                if let index = store.services.firstIndex(of: service) {
+                                if let index = store.visibleServices.firstIndex(of: service) {
                                     playing = PlayerSelection(index: index)
                                 }
                             } label: {
@@ -122,6 +127,7 @@ struct ChannelRow: View {
 
 struct SettingsView: View {
     @AppStorage(AppSettings.mirakurunURLKey) private var mirakurunURL = ""
+    @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var testResult: String?
@@ -149,6 +155,11 @@ struct SettingsView: View {
                     if let testResult {
                         Text(testResult).font(.footnote)
                     }
+                }
+                Section {
+                    Toggle("サブチャンネルを表示", isOn: $showSubchannels)
+                } footer: {
+                    Text("オフにすると、NHK総合の021と022のような同じ局の2つ目以降のチャンネルを、一覧と切り替えから外します。")
                 }
             }
             .navigationTitle("設定")

@@ -4,6 +4,7 @@ import Foundation
 
 enum AppSettings {
     static let mirakurunURLKey = "mirakurunURL"
+    static let showSubchannelsKey = "showSubchannels"
 }
 
 extension String {
@@ -111,6 +112,12 @@ final class ChannelStore: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published private(set) var client: MirakurunClient?
+    @Published var showSubchannels = UserDefaults.standard.bool(forKey: AppSettings.showSubchannelsKey)
+
+    /// 一覧とチャンネル切り替えの対象。サブチャンネルを隠す設定ならメインだけにする
+    var visibleServices: [MirakurunService] {
+        showSubchannels ? services : Self.mainServices(of: services)
+    }
 
     struct Section: Identifiable {
         let id: String
@@ -121,7 +128,7 @@ final class ChannelStore: ObservableObject {
     var sections: [Section] {
         let order = ["GR", "BS", "CS", "SKY"]
         let titles = ["GR": "地デジ", "BS": "BS", "CS": "CS", "SKY": "スカパー"]
-        let grouped = Dictionary(grouping: services, by: { $0.channelType })
+        let grouped = Dictionary(grouping: visibleServices, by: { $0.channelType })
         let keys = grouped.keys.sorted {
             (order.firstIndex(of: $0) ?? 99, $0) < (order.firstIndex(of: $1) ?? 99, $1)
         }
@@ -161,6 +168,30 @@ final class ChannelStore: ObservableObject {
                 if let name { nowPlaying[id] = name }
             }
         }
+    }
+
+    /// サブチャンネルの判定
+    /// - 地デジ: 同じ放送局（networkId）のうち serviceId が最小のもの
+    /// - BS: serviceId の十の位まで同じもの（例: 151/152/153）のうち最小のもの
+    /// - それ以外: すべてメイン扱い
+    static func mainServices(of services: [MirakurunService]) -> [MirakurunService] {
+        func key(_ s: MirakurunService) -> String {
+            switch s.channelType {
+            case "GR": return "GR-\(s.networkId)"
+            case "BS": return "BS-\(s.serviceId / 10)"
+            default: return "\(s.channelType)-\(s.id)"
+            }
+        }
+        var mainIds: [String: Int64] = [:]
+        var minServiceId: [String: Int] = [:]
+        for s in services {
+            let k = key(s)
+            if let current = minServiceId[k], current <= s.serviceId { continue }
+            minServiceId[k] = s.serviceId
+            mainIds[k] = s.id
+        }
+        let keep = Set(mainIds.values)
+        return services.filter { keep.contains($0.id) }
     }
 
     private static func sortOrder(_ a: MirakurunService, _ b: MirakurunService) -> Bool {
