@@ -5,73 +5,164 @@ struct PlayerSelection: Identifiable {
     let index: Int
 }
 
-struct RootView: View {
+enum MainTab: Hashable {
+    case home, live, video, guide, reserves
+}
+
+// MARK: - Tabs
+
+struct MainTabView: View {
     @AppStorage(AppSettings.mirakurunURLKey) private var mirakurunURL = ""
     @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
-    @StateObject private var store = ChannelStore()
+    @StateObject private var channels = ChannelStore()
+    @StateObject private var guide = GuideStore()
+    @State private var tab: MainTab = .live
     @State private var showSettings = false
     @State private var playing: PlayerSelection?
 
     var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle("MiraView")
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button {
-                            showSettings = true
-                        } label: {
-                            Image(systemName: "gearshape")
-                        }
-                    }
-                }
+        TabView(selection: $tab) {
+            PlaceholderTab(title: "ホーム",
+                           icon: "house",
+                           message: "放送中の番組、最近の録画、次の予約などを並べる予定です。",
+                           openSettings: openSettings)
+                .tabItem { Label("ホーム", systemImage: "house") }
+                .tag(MainTab.home)
+
+            LiveView(store: channels, openSettings: openSettings, reload: reloadChannels) { index in
+                playing = PlayerSelection(index: index)
+            }
+            .tabItem { Label("ライブ", systemImage: "tv") }
+            .tag(MainTab.live)
+
+            PlaceholderTab(title: "ビデオ",
+                           icon: "film",
+                           message: "EPGStationの録画番組を再生できるようにする予定です。",
+                           openSettings: openSettings)
+                .tabItem { Label("ビデオ", systemImage: "film") }
+                .tag(MainTab.video)
+
+            GuideView(guide: guide, openSettings: openSettings, onPlay: playChannel)
+                .tabItem { Label("番組表", systemImage: "calendar") }
+                .tag(MainTab.guide)
+
+            PlaceholderTab(title: "録画予約",
+                           icon: "record.circle",
+                           message: "予約の一覧と取り消しをできるようにする予定です。番組表からの予約はすでに使えます。",
+                           openSettings: openSettings)
+                .tabItem { Label("録画予約", systemImage: "record.circle") }
+                .tag(MainTab.reserves)
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
         .fullScreenCover(item: $playing) { selection in
-            if let client = store.client {
-                PlayerView(store: store, client: client, startIndex: selection.index)
+            if let client = channels.client {
+                PlayerView(store: channels, client: client, startIndex: selection.index)
             }
         }
         .task(id: mirakurunURL) {
-            await reload()
+            await reloadChannels()
         }
         .onAppear {
-            store.showSubchannels = showSubchannels
+            channels.showSubchannels = showSubchannels
             if mirakurunURL.normalizedBaseURL == nil { showSettings = true }
         }
         .onChange(of: showSubchannels) { newValue in
-            store.showSubchannels = newValue
+            channels.showSubchannels = newValue
+        }
+    }
+
+    private func openSettings() {
+        showSettings = true
+    }
+
+    private func reloadChannels() async {
+        guard let url = mirakurunURL.normalizedBaseURL else { return }
+        await channels.load(baseURL: url)
+    }
+
+    /// 番組表などからチャンネルIDを指定して再生する
+    private func playChannel(_ channelId: Int64) {
+        if let index = channels.visibleServices.firstIndex(where: { $0.id == channelId }) {
+            playing = PlayerSelection(index: index)
+        }
+        // 番組表も同じ「サブチャンネルを表示」設定で絞り込んでいるので、通常はここで見つかる
+    }
+}
+
+struct SettingsButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "gearshape")
+        }
+        .accessibilityLabel("設定")
+    }
+}
+
+struct PlaceholderTab: View {
+    let title: String
+    let icon: String
+    let message: String
+    let openSettings: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text("準備中")
+                    .font(.headline)
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding()
+            .navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
+            }
+        }
+    }
+}
+
+// MARK: - Live
+
+struct LiveView: View {
+    @AppStorage(AppSettings.mirakurunURLKey) private var mirakurunURL = ""
+    @ObservedObject var store: ChannelStore
+    let openSettings: () -> Void
+    let reload: () async -> Void
+    let onPlay: (Int) -> Void
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle("ライブ")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
+                }
         }
     }
 
     @ViewBuilder
     private var content: some View {
         if mirakurunURL.normalizedBaseURL == nil {
-            VStack(spacing: 12) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.largeTitle)
-                Text("右上の歯車から、Mirakurunのアドレスを設定してください。")
-                    .multilineTextAlignment(.center)
-            }
-            .padding()
+            MessageView(icon: "antenna.radiowaves.left.and.right",
+                        title: "Mirakurunが未設定です",
+                        detail: "右上の歯車から、Mirakurunのアドレスを設定してください。")
         } else if store.isLoading && store.services.isEmpty {
             ProgressView("チャンネルを取得中…")
         } else if let error = store.errorMessage, store.services.isEmpty {
-            VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.largeTitle)
-                Text("Mirakurunに接続できませんでした")
-                    .font(.headline)
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("再試行") { Task { await reload() } }
-                    .buttonStyle(.borderedProminent)
+            MessageView(icon: "exclamationmark.triangle",
+                        title: "Mirakurunに接続できませんでした",
+                        detail: error) {
+                Task { await reload() }
             }
-            .padding()
         } else {
             List {
                 ForEach(store.sections) { section in
@@ -79,7 +170,7 @@ struct RootView: View {
                         ForEach(section.services) { service in
                             Button {
                                 if let index = store.visibleServices.firstIndex(of: service) {
-                                    playing = PlayerSelection(index: index)
+                                    onPlay(index)
                                 }
                             } label: {
                                 ChannelRow(service: service, program: store.nowPlaying[service.id])
@@ -92,10 +183,30 @@ struct RootView: View {
             .refreshable { await reload() }
         }
     }
+}
 
-    private func reload() async {
-        guard let url = mirakurunURL.normalizedBaseURL else { return }
-        await store.load(baseURL: url)
+struct MessageView: View {
+    let icon: String
+    let title: String
+    let detail: String
+    var retry: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.largeTitle)
+            Text(title)
+                .font(.headline)
+            Text(detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if let retry {
+                Button("再試行", action: retry)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding()
     }
 }
 
@@ -125,41 +236,55 @@ struct ChannelRow: View {
     }
 }
 
+// MARK: - Settings
+
 struct SettingsView: View {
     @AppStorage(AppSettings.mirakurunURLKey) private var mirakurunURL = ""
+    @AppStorage(AppSettings.epgstationURLKey) private var epgstationURL = ""
     @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = ""
-    @State private var testResult: String?
-    @State private var testing = false
+    @State private var mirakurunDraft = ""
+    @State private var epgstationDraft = ""
+    @State private var mirakurunResult: String?
+    @State private var epgstationResult: String?
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("192.168.1.10:40772", text: $draft)
+                    TextField("192.168.1.10:40772", text: $mirakurunDraft)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    Button("接続テスト") { Task { await testMirakurun() } }
+                    if let mirakurunResult {
+                        Text(mirakurunResult).font(.footnote)
+                    }
                 } header: {
-                    Text("Mirakurunのアドレス")
+                    Text("Mirakurun（ライブ視聴）")
                 } footer: {
                     Text("IPアドレスとポートを入力します（http:// は省略できます）。")
                 }
+
                 Section {
-                    Button {
-                        Task { await test() }
-                    } label: {
-                        if testing { ProgressView() } else { Text("接続テスト") }
+                    TextField("192.168.1.10:8888", text: $epgstationDraft)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("接続テスト") { Task { await testEPGStation() } }
+                    if let epgstationResult {
+                        Text(epgstationResult).font(.footnote)
                     }
-                    if let testResult {
-                        Text(testResult).font(.footnote)
-                    }
+                } header: {
+                    Text("EPGStation（番組表・予約・録画）")
+                } footer: {
+                    Text("認証なしのEPGStationに対応しています。")
                 }
+
                 Section {
                     Toggle("サブチャンネルを表示", isOn: $showSubchannels)
                 } footer: {
-                    Text("オフにすると、NHK総合の021と022のような同じ局の2つ目以降のチャンネルを、一覧と切り替えから外します。")
+                    Text("オフにすると、NHK総合の021と022のような同じ局の2つ目以降のチャンネルを、一覧・番組表・切り替えから外します。")
                 }
             }
             .navigationTitle("設定")
@@ -170,29 +295,46 @@ struct SettingsView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
-                        mirakurunURL = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        mirakurunURL = mirakurunDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        epgstationURL = epgstationDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                         dismiss()
                     }
-                    .disabled(draft.normalizedBaseURL == nil)
+                    .disabled(mirakurunDraft.normalizedBaseURL == nil)
                 }
             }
-            .onAppear { draft = mirakurunURL }
+            .onAppear {
+                mirakurunDraft = mirakurunURL
+                epgstationDraft = epgstationURL
+            }
         }
     }
 
-    private func test() async {
-        guard let url = draft.normalizedBaseURL else {
-            testResult = "アドレスの形式が正しくありません"
+    private func testMirakurun() async {
+        guard let url = mirakurunDraft.normalizedBaseURL else {
+            mirakurunResult = "アドレスの形式が正しくありません"
             return
         }
-        testing = true
-        defer { testing = false }
+        mirakurunResult = "接続中…"
         do {
             let services = try await MirakurunClient(baseURL: url).services()
             let tv = services.filter { $0.type == 1 }.count
-            testResult = "接続できました（TVサービス \(tv) 件）"
+            mirakurunResult = "接続できました（TVサービス \(tv) 件）"
         } catch {
-            testResult = "接続できませんでした：\(error.localizedDescription)"
+            mirakurunResult = "接続できませんでした：\(error.localizedDescription)"
+        }
+    }
+
+    private func testEPGStation() async {
+        guard let url = epgstationDraft.normalizedBaseURL else {
+            epgstationResult = "アドレスの形式が正しくありません"
+            return
+        }
+        epgstationResult = "接続中…"
+        do {
+            let version = try await EPGStationClient(baseURL: url).version()
+            epgstationResult = "接続できました（EPGStation \(version)）"
+        } catch {
+            epgstationResult = "接続できませんでした：\(error.localizedDescription)"
         }
     }
 }

@@ -5,6 +5,39 @@ import Foundation
 enum AppSettings {
     static let mirakurunURLKey = "mirakurunURL"
     static let showSubchannelsKey = "showSubchannels"
+    static let epgstationURLKey = "epgstationURL"
+    static let guideDaysKey = "guideDays"
+}
+
+/// サブチャンネルの判定
+/// - 地デジ: 同じ放送局（networkId）のうち serviceId が最小のもの
+/// - BS: serviceId の十の位まで同じもの（例: 151/152/153）のうち最小のもの
+/// - それ以外: すべてメイン扱い
+enum Subchannel {
+    static func mainIds<T>(_ items: [T],
+                           type: (T) -> String,
+                           networkId: (T) -> Int,
+                           serviceId: (T) -> Int,
+                           id: (T) -> Int64) -> Set<Int64> {
+        var best: [String: (serviceId: Int, id: Int64)] = [:]
+        for item in items {
+            let key: String
+            switch type(item) {
+            case "GR": key = "GR-\(networkId(item))"
+            case "BS": key = "BS-\(serviceId(item) / 10)"
+            default: key = "\(type(item))-\(id(item))"
+            }
+            if let current = best[key], current.serviceId <= serviceId(item) { continue }
+            best[key] = (serviceId(item), id(item))
+        }
+        return Set(best.values.map { $0.id })
+    }
+
+    /// 地デジ → BS → CS → その他、リモコン番号、serviceId の順
+    static func order(type: String, remoteKey: Int?, serviceId: Int) -> (Int, Int, Int) {
+        let typeOrder = ["GR": 0, "BS": 1, "CS": 2, "SKY": 3]
+        return (typeOrder[type] ?? 9, remoteKey ?? 999, serviceId)
+    }
 }
 
 extension String {
@@ -170,38 +203,14 @@ final class ChannelStore: ObservableObject {
         }
     }
 
-    /// サブチャンネルの判定
-    /// - 地デジ: 同じ放送局（networkId）のうち serviceId が最小のもの
-    /// - BS: serviceId の十の位まで同じもの（例: 151/152/153）のうち最小のもの
-    /// - それ以外: すべてメイン扱い
     static func mainServices(of services: [MirakurunService]) -> [MirakurunService] {
-        func key(_ s: MirakurunService) -> String {
-            switch s.channelType {
-            case "GR": return "GR-\(s.networkId)"
-            case "BS": return "BS-\(s.serviceId / 10)"
-            default: return "\(s.channelType)-\(s.id)"
-            }
-        }
-        var mainIds: [String: Int64] = [:]
-        var minServiceId: [String: Int] = [:]
-        for s in services {
-            let k = key(s)
-            if let current = minServiceId[k], current <= s.serviceId { continue }
-            minServiceId[k] = s.serviceId
-            mainIds[k] = s.id
-        }
-        let keep = Set(mainIds.values)
+        let keep = Subchannel.mainIds(services, type: { $0.channelType }, networkId: { $0.networkId },
+                                      serviceId: { $0.serviceId }, id: { $0.id })
         return services.filter { keep.contains($0.id) }
     }
 
     private static func sortOrder(_ a: MirakurunService, _ b: MirakurunService) -> Bool {
-        let typeOrder = ["GR": 0, "BS": 1, "CS": 2, "SKY": 3]
-        let ta = typeOrder[a.channelType] ?? 9
-        let tb = typeOrder[b.channelType] ?? 9
-        if ta != tb { return ta < tb }
-        let ka = a.remoteControlKeyId ?? 999
-        let kb = b.remoteControlKeyId ?? 999
-        if ka != kb { return ka < kb }
-        return a.serviceId < b.serviceId
+        Subchannel.order(type: a.channelType, remoteKey: a.remoteControlKeyId, serviceId: a.serviceId)
+            < Subchannel.order(type: b.channelType, remoteKey: b.remoteControlKeyId, serviceId: b.serviceId)
     }
 }

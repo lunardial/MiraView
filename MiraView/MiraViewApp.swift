@@ -10,7 +10,7 @@ struct MiraViewApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            MainTabView()
         }
     }
 }
