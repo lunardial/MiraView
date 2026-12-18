@@ -19,16 +19,14 @@ struct MainTabView: View {
     @StateObject private var guide = GuideStore()
     @StateObject private var reserves = ReserveCenter()
     @StateObject private var videos = VideoStore()
-    @State private var tab: MainTab = .live
+    @State private var tab: MainTab = .home
     @State private var showSettings = false
     @State private var playing: PlayerSelection?
 
     var body: some View {
         TabView(selection: $tab) {
-            PlaceholderTab(title: "ホーム",
-                           icon: "house",
-                           message: "放送中の番組、最近の録画、次の予約などを並べる予定です。",
-                           openSettings: openSettings)
+            HomeView(channels: channels, reserves: reserves, channelName: channelName,
+                     openSettings: openSettings, onPlayChannel: playChannel)
                 .tabItem { Label("ホーム", systemImage: "house") }
                 .tag(MainTab.home)
 

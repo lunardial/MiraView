@@ -173,6 +173,9 @@ struct MirakurunClient {
 final class ChannelStore: ObservableObject {
     @Published var services: [MirakurunService] = []
     @Published var nowPlaying: [Int64: String] = [:]
+    /// 放送中の番組（時刻つき。ホームの進み具合バーに使う）
+    @Published var nowPrograms: [Int64: MirakurunProgram] = [:]
+    private var lastNowPlayingRefresh = Date.distantPast
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published private(set) var client: MirakurunClient?
@@ -210,6 +213,7 @@ final class ChannelStore: ObservableObject {
             // type 1 = デジタルTVサービス（ラジオやデータ放送を除く）
             services = all.filter { $0.type == 1 }.sorted(by: Self.sortOrder)
             nowPlaying = [:]
+            nowPrograms = [:]
         } catch {
             services = []
             errorMessage = error.localizedDescription
@@ -220,17 +224,30 @@ final class ChannelStore: ObservableObject {
 
     func refreshNowPlaying() async {
         guard let client else { return }
+        lastNowPlayingRefresh = Date()
         let targets = services
-        await withTaskGroup(of: (Int64, String?).self) { group in
+        await withTaskGroup(of: (Int64, MirakurunProgram?).self) { group in
             for service in targets {
                 group.addTask {
                     let program = try? await client.currentProgram(for: service)
-                    return (service.id, program?.name)
+                    return (service.id, program)
                 }
             }
-            for await (id, name) in group {
-                if let name { nowPlaying[id] = name }
+            for await (id, program) in group {
+                if let program {
+                    nowPrograms[id] = program
+                    if let name = program.name { nowPlaying[id] = name }
+                }
             }
+        }
+    }
+
+    /// 放送中の番組が変わっていそうなら取り直す（どれかの番組が終わっている、または1分以上たった）
+    func refreshNowPlayingIfStale() async {
+        let now = Date()
+        let ended = nowPrograms.values.contains { $0.endDate <= now }
+        if ended || now.timeIntervalSince(lastNowPlayingRefresh) > 60 {
+            await refreshNowPlaying()
         }
     }
 
