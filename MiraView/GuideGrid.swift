@@ -29,10 +29,26 @@ final class GuideGridLayout: UICollectionViewLayout {
     static let cornerKind = "corner"
     static let nowKind = "now"
 
-    let columnWidth: CGFloat = 170
+    static let baseColumnWidth: CGFloat = 170
+    static let basePointsPerMinute: CGFloat = 3
+    static let minScale: CGFloat = 0.5
+    static let maxScale: CGFloat = 2.5
+
     let timeWidth: CGFloat = 44
     let headerHeight: CGFloat = 36
-    let pointsPerMinute: CGFloat = 3
+
+    /// ピンチで変わる拡大率（1.0 が標準）。列の幅と1分あたりの高さにかかる
+    private(set) var scale: CGFloat = 1
+    var columnWidth: CGFloat { Self.baseColumnWidth * scale }
+    var pointsPerMinute: CGFloat { Self.basePointsPerMinute * scale }
+
+    func setScale(_ newScale: CGFloat) {
+        let clamped = min(max(newScale, Self.minScale), Self.maxScale)
+        guard clamped != scale else { return }
+        scale = clamped
+        needsRecalculation = true
+        invalidateLayout()
+    }
 
     private(set) var columns: [GuideColumn] = []
     private var rangeStart = Date()
@@ -193,6 +209,8 @@ final class GuideGridController: UIViewController, UICollectionViewDataSource, U
     private var columns: [GuideColumn] = []
     private var states: [Int64: ReserveState] = [:]
     private var dataSignature = ""
+    private var pinchStartScale: CGFloat = 1
+    private static let zoomKey = "guideZoom"
     private var channelSignature = ""
     private var timer: Timer?
 
@@ -202,6 +220,20 @@ final class GuideGridController: UIViewController, UICollectionViewDataSource, U
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.bounces = false
+        // タップで番組を開く処理は自前で行う（ダブルタップと区別するため）
+        collectionView.allowsSelection = false
+
+        let savedZoom = UserDefaults.standard.double(forKey: Self.zoomKey)
+        if savedZoom > 0 { layout.setScale(CGFloat(savedZoom)) }
+
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        collectionView.addGestureRecognizer(pinch)
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        collectionView.addGestureRecognizer(doubleTap)
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        singleTap.require(toFail: doubleTap)
+        collectionView.addGestureRecognizer(singleTap)
         collectionView.register(GuideProgramCell.self, forCellWithReuseIdentifier: "program")
         collectionView.register(GuideLabelView.self, forSupplementaryViewOfKind: GuideGridLayout.channelHeaderKind,
                                 withReuseIdentifier: "header")
@@ -318,10 +350,60 @@ final class GuideGridController: UIViewController, UICollectionViewDataSource, U
         }
     }
 
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        collectionView.deselectItem(at: indexPath, animated: false)
+    // MARK: Gestures
+
+    @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+        let point = gesture.location(in: collectionView)
+        // 上と左の固定見出しの上をタップしたときは何もしない
+        let offset = collectionView.contentOffset
+        guard point.y - offset.y > layout.headerHeight, point.x - offset.x > layout.timeWidth,
+              let indexPath = collectionView.indexPathForItem(at: point) else { return }
         let column = columns[indexPath.section]
         onSelect?(column.programs[indexPath.item], column.channel)
+    }
+
+    @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            pinchStartScale = layout.scale
+        case .changed:
+            applyScale(pinchStartScale * gesture.scale, anchor: gesture.location(in: collectionView))
+        case .ended, .cancelled:
+            UserDefaults.standard.set(Double(layout.scale), forKey: Self.zoomKey)
+        default:
+            break
+        }
+    }
+
+    @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+        let anchor = gesture.location(in: collectionView)
+        UIView.animate(withDuration: 0.25) {
+            self.applyScale(1, anchor: anchor)
+        }
+        UserDefaults.standard.set(1.0, forKey: Self.zoomKey)
+    }
+
+    /// 指の位置（anchor）の下にある時刻・チャンネルが動かないように拡大率を変える
+    private func applyScale(_ newScale: CGFloat, anchor: CGPoint) {
+        let oldScale = layout.scale
+        let target = min(max(newScale, GuideGridLayout.minScale), GuideGridLayout.maxScale)
+        guard target != oldScale else { return }
+        let offset = collectionView.contentOffset
+        let ratio = target / oldScale
+        let contentX = layout.timeWidth + max(anchor.x - layout.timeWidth, 0) * ratio
+        let contentY = layout.headerHeight + max(anchor.y - layout.headerHeight, 0) * ratio
+
+        layout.setScale(target)
+        collectionView.layoutIfNeeded()
+
+        let size = collectionView.contentSize
+        let bounds = collectionView.bounds.size
+        let maxX = max(size.width - bounds.width, 0)
+        let maxY = max(size.height - bounds.height, 0)
+        collectionView.contentOffset = CGPoint(
+            x: min(max(contentX - (anchor.x - offset.x), 0), maxX),
+            y: min(max(contentY - (anchor.y - offset.y), 0), maxY)
+        )
     }
 }
 

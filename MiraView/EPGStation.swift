@@ -53,6 +53,14 @@ enum ReserveState {
     case reserved, conflict, skipped
 }
 
+struct ReserveEntry {
+    let reserveId: Int
+    let ruleId: Int?
+    let state: ReserveState
+
+    var isRuleReserve: Bool { ruleId != nil }
+}
+
 enum EPGStationError: LocalizedError {
     case http(Int, String?)
 
@@ -105,6 +113,16 @@ struct EPGStationClient {
         _ = try await send(path: "api/reserves", method: "POST", body: body)
     }
 
+    /// 予約を取り消す。ルール予約の場合は削除されず「除外」になる
+    func cancelReserve(reserveId: Int) async throws {
+        _ = try await send(path: "api/reserves/\(reserveId)", method: "DELETE")
+    }
+
+    /// ルール予約の「除外」を解除して、録画する状態に戻す
+    func unskipReserve(reserveId: Int) async throws {
+        _ = try await send(path: "api/reserves/\(reserveId)/skip", method: "DELETE")
+    }
+
     private func send(path: String, query: [String: String] = [:],
                       method: String = "GET", body: Data? = nil) async throws -> Data {
         var comps = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
@@ -139,7 +157,8 @@ final class GuideStore: ObservableObject {
     @Published private(set) var schedules: [EPGSchedule] = []
     /// 「サブチャンネルを表示」設定を反映済みの一覧（画面はこちらを使う）
     @Published private(set) var visible: [EPGSchedule] = []
-    @Published var reserveStates: [Int64: ReserveState] = [:]
+    @Published private(set) var reserveStates: [Int64: ReserveState] = [:]
+    @Published private(set) var reserveEntries: [Int64: ReserveEntry] = [:]
     @Published var isLoading = false
     @Published var isLoadingMore = false
     @Published var errorMessage: String?
@@ -190,7 +209,7 @@ final class GuideStore: ObservableObject {
         isLoading = false
 
         if let lists = try? await fetchedLists, !Task.isCancelled {
-            reserveStates = Self.states(from: lists)
+            applyReserves(lists)
         }
 
         // 2) 残りの期間を裏で取って追加する
@@ -241,7 +260,7 @@ final class GuideStore: ObservableObject {
     func refreshReserves() async {
         guard let client else { return }
         if let lists = try? await client.reserveLists(from: rangeStart, to: rangeEnd) {
-            reserveStates = Self.states(from: lists)
+            applyReserves(lists)
         }
     }
 
@@ -251,13 +270,33 @@ final class GuideStore: ObservableObject {
         await refreshReserves()
     }
 
-    private static func states(from lists: EPGReserveLists) -> [Int64: ReserveState] {
-        var result: [Int64: ReserveState] = [:]
-        for item in lists.normal { if let id = item.programId { result[id] = .reserved } }
-        for item in lists.overlaps { if let id = item.programId { result[id] = .reserved } }
-        for item in lists.skips { if let id = item.programId { result[id] = .skipped } }
-        for item in lists.conflicts { if let id = item.programId { result[id] = .conflict } }
-        return result
+    func cancelReserve(_ program: EPGProgram) async throws {
+        guard let client, let entry = reserveEntries[program.id] else { return }
+        try await client.cancelReserve(reserveId: entry.reserveId)
+        await refreshReserves()
+    }
+
+    func unskipReserve(_ program: EPGProgram) async throws {
+        guard let client, let entry = reserveEntries[program.id] else { return }
+        try await client.unskipReserve(reserveId: entry.reserveId)
+        await refreshReserves()
+    }
+
+    private func applyReserves(_ lists: EPGReserveLists) {
+        var entries: [Int64: ReserveEntry] = [:]
+        func add(_ items: [EPGReserveListItem], _ state: ReserveState) {
+            for item in items {
+                guard let id = item.programId else { continue }
+                entries[id] = ReserveEntry(reserveId: item.reserveId, ruleId: item.ruleId, state: state)
+            }
+        }
+        // 後に書いたものが優先（重複・除外の表示を通常予約より優先する）
+        add(lists.normal, .reserved)
+        add(lists.overlaps, .reserved)
+        add(lists.skips, .skipped)
+        add(lists.conflicts, .conflict)
+        reserveEntries = entries
+        reserveStates = entries.mapValues(\.state)
     }
 
     /// 現在時刻の「時」の頭（例: 21:37 → 21:00）

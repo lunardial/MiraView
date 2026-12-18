@@ -315,7 +315,8 @@ struct ProgramDetailView: View {
     @ObservedObject var guide: GuideStore
     let onPlay: (Int64) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var reserving = false
+    @State private var working = false
+    @State private var confirmingCancel = false
     @State private var message: String?
 
     var body: some View {
@@ -367,50 +368,106 @@ struct ProgramDetailView: View {
 
     @ViewBuilder
     private var actions: some View {
-        let state = guide.reserveStates[program.id]
-        if program.isBroadcasting() {
-            Button {
-                dismiss()
-                // シートが閉じきってから全画面プレイヤーを開く
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    onPlay(channel.id)
-                }
-            } label: {
-                Label("視聴する", systemImage: "play.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-        } else if state == .reserved || state == .conflict {
-            Label(state == .conflict ? "予約済み（他の予約と重複しています）" : "予約済み",
-                  systemImage: "checkmark.circle.fill")
-                .foregroundStyle(state == .conflict ? .orange : .red)
-        } else if program.startDate > Date() {
-            Button {
-                Task { await reserve() }
-            } label: {
-                if reserving {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else {
-                    Label("予約する", systemImage: "record.circle")
+        let entry = guide.reserveEntries[program.id]
+        let isFuture = program.startDate > Date()
+        VStack(alignment: .leading, spacing: 10) {
+            if program.isBroadcasting() {
+                Button {
+                    dismiss()
+                    // シートが閉じきってから全画面プレイヤーを開く
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        onPlay(channel.id)
+                    }
+                } label: {
+                    Label("視聴する", systemImage: "play.fill")
                         .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .controlSize(.large)
-            .disabled(reserving)
+
+            if let entry {
+                switch entry.state {
+                case .reserved, .conflict:
+                    Label(entry.state == .conflict ? "予約済み（他の予約と重複しています）"
+                                                   : (entry.isRuleReserve ? "予約済み（ルール予約）" : "予約済み"),
+                          systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(entry.state == .conflict ? .orange : .red)
+                    if isFuture {
+                        actionButton(entry.isRuleReserve ? "この回を録画しない" : "予約を取り消す",
+                                     icon: "xmark.circle", role: .destructive) {
+                            confirmingCancel = true
+                        }
+                        .confirmationDialog(entry.isRuleReserve
+                                            ? "ルール予約のこの回を除外します。ルール自体は残ります。"
+                                            : "この番組の予約を取り消します。",
+                                            isPresented: $confirmingCancel,
+                                            titleVisibility: .visible) {
+                            Button(entry.isRuleReserve ? "この回を録画しない" : "予約を取り消す", role: .destructive) {
+                                run(success: entry.isRuleReserve ? "この回を除外しました。" : "予約を取り消しました。",
+                                    failure: "取り消せませんでした") {
+                                    try await guide.cancelReserve(program)
+                                }
+                            }
+                        }
+                    }
+                case .skipped:
+                    Label("除外中（ルール予約の対象ですが、この回は録画しません）", systemImage: "minus.circle")
+                        .foregroundStyle(.secondary)
+                    if isFuture {
+                        actionButton("除外を解除して録画する", icon: "arrow.uturn.backward.circle", role: nil) {
+                            run(success: "除外を解除しました。", failure: "解除できませんでした") {
+                                try await guide.unskipReserve(program)
+                            }
+                        }
+                    }
+                }
+            } else if isFuture {
+                Button {
+                    run(success: "予約しました。", failure: "予約できませんでした") {
+                        try await guide.reserve(program)
+                    }
+                } label: {
+                    if working {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else {
+                        Label("予約する", systemImage: "record.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .controlSize(.large)
+                .disabled(working)
+            }
         }
     }
 
-    private func reserve() async {
-        reserving = true
-        defer { reserving = false }
-        do {
-            try await guide.reserve(program)
-            message = "予約しました。"
-        } catch {
-            message = "予約できませんでした：\(error.localizedDescription)"
+    private func actionButton(_ title: String, icon: String, role: ButtonRole?,
+                              action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            if working {
+                ProgressView().frame(maxWidth: .infinity)
+            } else {
+                Label(title, systemImage: icon)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .disabled(working)
+    }
+
+    private func run(success: String, failure: String, _ operation: @escaping () async throws -> Void) {
+        Task {
+            working = true
+            defer { working = false }
+            do {
+                try await operation()
+                message = success
+            } catch {
+                message = "\(failure)：\(error.localizedDescription)"
+            }
         }
     }
 }
