@@ -14,8 +14,10 @@ enum MainTab: Hashable {
 struct MainTabView: View {
     @AppStorage(AppSettings.mirakurunURLKey) private var mirakurunURL = ""
     @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
+    @AppStorage(AppSettings.epgstationURLKey) private var epgstationURL = ""
     @StateObject private var channels = ChannelStore()
     @StateObject private var guide = GuideStore()
+    @StateObject private var reserves = ReserveCenter()
     @State private var tab: MainTab = .live
     @State private var showSettings = false
     @State private var playing: PlayerSelection?
@@ -42,14 +44,12 @@ struct MainTabView: View {
                 .tabItem { Label("ビデオ", systemImage: "film") }
                 .tag(MainTab.video)
 
-            GuideView(guide: guide, openSettings: openSettings, onPlay: playChannel)
+            GuideView(guide: guide, reserves: reserves, openSettings: openSettings, onPlay: playChannel)
                 .tabItem { Label("番組表", systemImage: "calendar") }
                 .tag(MainTab.guide)
 
-            PlaceholderTab(title: "録画予約",
-                           icon: "record.circle",
-                           message: "予約の一覧と取り消しをできるようにする予定です。番組表からの予約はすでに使えます。",
-                           openSettings: openSettings)
+            ReservesView(reserves: reserves, channelName: channelName,
+                         openSettings: openSettings, onPlay: playChannel)
                 .tabItem { Label("録画予約", systemImage: "record.circle") }
                 .tag(MainTab.reserves)
         }
@@ -64,6 +64,10 @@ struct MainTabView: View {
         .task(id: mirakurunURL) {
             await reloadChannels()
         }
+        .task(id: epgstationURL) {
+            reserves.configure(baseURL: epgstationURL.normalizedBaseURL)
+            await reserves.reload()
+        }
         .onAppear {
             channels.showSubchannels = showSubchannels
             if mirakurunURL.normalizedBaseURL == nil { showSettings = true }
@@ -71,6 +75,11 @@ struct MainTabView: View {
         .onChange(of: showSubchannels) { newValue in
             channels.showSubchannels = newValue
         }
+    }
+
+    private func channelName(_ id: Int64) -> String? {
+        channels.services.first { $0.id == id }?.name
+            ?? guide.schedules.first { $0.channel.id == id }?.channel.name
     }
 
     private func openSettings() {

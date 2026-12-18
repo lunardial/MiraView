@@ -35,6 +35,7 @@ struct GuideView: View {
     @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @ObservedObject var guide: GuideStore
+    @ObservedObject var reserves: ReserveCenter
     let openSettings: () -> Void
     let onPlay: (Int64) -> Void
     @State private var selection: ProgramSelection?
@@ -80,9 +81,8 @@ struct GuideView: View {
             guide.setShowSubchannels(newValue)
         }
         .sheet(item: $selection) { selection in
-            ProgramDetailView(program: selection.program, channel: selection.channel, guide: guide) { channelId in
-                onPlay(channelId)
-            }
+            ProgramDetailView(program: selection.program, channel: selection.channel,
+                              reserves: reserves, onPlay: onPlay)
         }
     }
 
@@ -144,12 +144,12 @@ struct GuideView: View {
                 Task { await reload() }
             }
         } else if sizeClass == .regular {
-            GuideGridView(schedules: schedules, states: guide.reserveStates,
+            GuideGridView(schedules: schedules, states: reserves.states,
                           rangeStart: guide.rangeStart, rangeEnd: guide.rangeEnd) { program, channel in
                 selection = ProgramSelection(program: program, channel: channel)
             }
         } else {
-            GuideListView(schedules: schedules, states: guide.reserveStates) { program, channel in
+            GuideListView(schedules: schedules, states: reserves.states) { program, channel in
                 selection = ProgramSelection(program: program, channel: channel)
             }
         }
@@ -157,6 +157,7 @@ struct GuideView: View {
 
     private func reload() async {
         guard let url = epgstationURL.normalizedBaseURL else { return }
+        Task { await reserves.reload() }   // 予約マークも最新にする（番組表の取得とは並行）
         await guide.load(baseURL: url, days: days)
     }
 }
@@ -312,7 +313,7 @@ struct GuideListView: View {
 struct ProgramDetailView: View {
     let program: EPGProgram
     let channel: EPGChannel
-    @ObservedObject var guide: GuideStore
+    @ObservedObject var reserves: ReserveCenter
     let onPlay: (Int64) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var working = false
@@ -331,7 +332,7 @@ struct ProgramDetailView: View {
                     HStack {
                         Text(GuideFormat.range(program))
                             .font(.subheadline.monospacedDigit())
-                        ProgramBadges(program: program, state: guide.reserveStates[program.id])
+                        ProgramBadges(program: program, state: reserves.entries[program.id]?.state)
                     }
 
                     actions
@@ -368,7 +369,7 @@ struct ProgramDetailView: View {
 
     @ViewBuilder
     private var actions: some View {
-        let entry = guide.reserveEntries[program.id]
+        let entry = reserves.entries[program.id]
         let isFuture = program.startDate > Date()
         VStack(alignment: .leading, spacing: 10) {
             if program.isBroadcasting() {
@@ -406,7 +407,7 @@ struct ProgramDetailView: View {
                             Button(entry.isRuleReserve ? "この回を録画しない" : "予約を取り消す", role: .destructive) {
                                 run(success: entry.isRuleReserve ? "この回を除外しました。" : "予約を取り消しました。",
                                     failure: "取り消せませんでした") {
-                                    try await guide.cancelReserve(program)
+                                    try await reserves.cancel(entry)
                                 }
                             }
                         }
@@ -417,7 +418,7 @@ struct ProgramDetailView: View {
                     if isFuture {
                         actionButton("除外を解除して録画する", icon: "arrow.uturn.backward.circle", role: nil) {
                             run(success: "除外を解除しました。", failure: "解除できませんでした") {
-                                try await guide.unskipReserve(program)
+                                try await reserves.unskip(entry)
                             }
                         }
                     }
@@ -425,7 +426,7 @@ struct ProgramDetailView: View {
             } else if isFuture {
                 Button {
                     run(success: "予約しました。", failure: "予約できませんでした") {
-                        try await guide.reserve(program)
+                        try await reserves.reserve(program)
                     }
                 } label: {
                     if working {

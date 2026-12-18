@@ -36,21 +36,43 @@ struct EPGSchedule: Decodable, Identifiable {
     var id: Int64 { channel.id }
 }
 
-struct EPGReserveListItem: Decodable {
-    let reserveId: Int
-    let programId: Int64?
-    let ruleId: Int?
-}
-
-struct EPGReserveLists: Decodable {
-    let normal: [EPGReserveListItem]
-    let conflicts: [EPGReserveListItem]
-    let skips: [EPGReserveListItem]
-    let overlaps: [EPGReserveListItem]
-}
-
 enum ReserveState {
     case reserved, conflict, skipped
+}
+
+struct EPGReserveItem: Decodable, Identifiable {
+    let id: Int
+    let ruleId: Int?
+    let isSkip: Bool
+    let isConflict: Bool
+    let isOverlap: Bool
+    let isTimeSpecified: Bool?
+    let programId: Int64?
+    let channelId: Int64
+    let channelType: String
+    let startAt: Int64
+    let endAt: Int64
+    let name: String
+    let description: String?
+    let extended: String?
+    let genre1: Int?
+
+    var startDate: Date { Date(timeIntervalSince1970: Double(startAt) / 1000) }
+    var endDate: Date { Date(timeIntervalSince1970: Double(endAt) / 1000) }
+
+    var state: ReserveState {
+        if isConflict { return .conflict }
+        if isSkip { return .skipped }
+        return .reserved
+    }
+
+    /// 番組表・詳細画面と同じ形にする（時刻指定予約で番組IDがない場合は、予約IDから負の値を作る）
+    var programKey: Int64 { programId ?? -Int64(id) }
+
+    var asProgram: EPGProgram {
+        EPGProgram(id: programKey, channelId: channelId, startAt: startAt, endAt: endAt,
+                   name: name, description: description, extended: extended, genre1: genre1)
+    }
 }
 
 struct ReserveEntry {
@@ -96,12 +118,16 @@ struct EPGStationClient {
         return try JSONDecoder().decode([EPGSchedule].self, from: data)
     }
 
-    func reserveLists(from start: Date, to end: Date) async throws -> EPGReserveLists {
-        let data = try await send(path: "api/reserves/lists", query: [
-            "startAt": String(start.milliseconds),
-            "endAt": String(end.milliseconds),
+    /// 予約の一覧（録画予約タブと、番組表の予約マークの元データ）
+    func reserves() async throws -> [EPGReserveItem] {
+        struct Reserves: Decodable { let reserves: [EPGReserveItem] }
+        let data = try await send(path: "api/reserves", query: [
+            "type": "all",
+            "isHalfWidth": "true",
+            "offset": "0",
+            "limit": "1000",
         ])
-        return try JSONDecoder().decode(EPGReserveLists.self, from: data)
+        return try JSONDecoder().decode(Reserves.self, from: data).reserves
     }
 
     /// 番組IDを指定して手動予約する（保存先やエンコードはEPGStationの既定値）
@@ -157,8 +183,6 @@ final class GuideStore: ObservableObject {
     @Published private(set) var schedules: [EPGSchedule] = []
     /// 「サブチャンネルを表示」設定を反映済みの一覧（画面はこちらを使う）
     @Published private(set) var visible: [EPGSchedule] = []
-    @Published private(set) var reserveStates: [Int64: ReserveState] = [:]
-    @Published private(set) var reserveEntries: [Int64: ReserveEntry] = [:]
     @Published var isLoading = false
     @Published var isLoadingMore = false
     @Published var errorMessage: String?
@@ -188,8 +212,6 @@ final class GuideStore: ObservableObject {
         isLoadingMore = false
         errorMessage = nil
 
-        async let fetchedLists = client.reserveLists(from: start, to: end)
-
         // 1) 直近6時間ぶんを取って、すぐに表示する
         do {
             let first = try await client.schedules(from: start, to: firstEnd)
@@ -207,10 +229,6 @@ final class GuideStore: ObservableObject {
             return
         }
         isLoading = false
-
-        if let lists = try? await fetchedLists, !Task.isCancelled {
-            applyReserves(lists)
-        }
 
         // 2) 残りの期間を裏で取って追加する
         guard firstEnd < end else { return }
@@ -255,48 +273,6 @@ final class GuideStore: ObservableObject {
             < Subchannel.order(type: $1.channel.channelType, remoteKey: $1.channel.remoteControlKeyId,
                                serviceId: $1.channel.serviceId)
         }
-    }
-
-    func refreshReserves() async {
-        guard let client else { return }
-        if let lists = try? await client.reserveLists(from: rangeStart, to: rangeEnd) {
-            applyReserves(lists)
-        }
-    }
-
-    func reserve(_ program: EPGProgram) async throws {
-        guard let client else { return }
-        try await client.addReserve(programId: program.id)
-        await refreshReserves()
-    }
-
-    func cancelReserve(_ program: EPGProgram) async throws {
-        guard let client, let entry = reserveEntries[program.id] else { return }
-        try await client.cancelReserve(reserveId: entry.reserveId)
-        await refreshReserves()
-    }
-
-    func unskipReserve(_ program: EPGProgram) async throws {
-        guard let client, let entry = reserveEntries[program.id] else { return }
-        try await client.unskipReserve(reserveId: entry.reserveId)
-        await refreshReserves()
-    }
-
-    private func applyReserves(_ lists: EPGReserveLists) {
-        var entries: [Int64: ReserveEntry] = [:]
-        func add(_ items: [EPGReserveListItem], _ state: ReserveState) {
-            for item in items {
-                guard let id = item.programId else { continue }
-                entries[id] = ReserveEntry(reserveId: item.reserveId, ruleId: item.ruleId, state: state)
-            }
-        }
-        // 後に書いたものが優先（重複・除外の表示を通常予約より優先する）
-        add(lists.normal, .reserved)
-        add(lists.overlaps, .reserved)
-        add(lists.skips, .skipped)
-        add(lists.conflicts, .conflict)
-        reserveEntries = entries
-        reserveStates = entries.mapValues(\.state)
     }
 
     /// 現在時刻の「時」の頭（例: 21:37 → 21:00）
