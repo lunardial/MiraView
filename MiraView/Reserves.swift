@@ -255,8 +255,8 @@ struct ReservesView: View {
 
     private func open(_ item: EPGReserveItem) {
         let channel = EPGChannel(id: item.channelId, serviceId: 0, networkId: 0,
-                                 name: channelName(item.channelId) ?? item.channelType,
-                                 remoteControlKeyId: nil, channelType: item.channelType, type: 1)
+                                 name: channelName(item.channelId) ?? item.channelType ?? "",
+                                 remoteControlKeyId: nil, channelType: item.channelType ?? "", type: 1)
         selection = ProgramSelection(program: item.asProgram, channel: channel)
     }
 
@@ -288,7 +288,7 @@ struct ReserveRow: View {
                     .lineLimit(2)
                     .foregroundStyle(item.isSkip ? .secondary : .primary)
                 HStack(spacing: 6) {
-                    Text(channelName ?? item.channelType)
+                    Text(channelName ?? item.channelType ?? "")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if item.startDate <= Date() && Date() < item.endDate {

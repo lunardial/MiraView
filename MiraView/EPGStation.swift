@@ -49,7 +49,7 @@ struct EPGReserveItem: Decodable, Identifiable {
     let isTimeSpecified: Bool?
     let programId: Int64?
     let channelId: Int64
-    let channelType: String
+    let channelType: String?   // 古いEPGStationでは返ってこない
     let startAt: Int64
     let endAt: Int64
     let name: String
@@ -74,7 +74,7 @@ struct EPGReserveItem: Decodable, Identifiable {
         isTimeSpecified = try c.flexibleBoolIfPresent(.isTimeSpecified)
         programId = try c.flexibleInt64IfPresent(.programId)
         channelId = try c.flexibleInt64(.channelId)
-        channelType = try c.decode(String.self, forKey: .channelType)
+        channelType = try c.decodeIfPresent(String.self, forKey: .channelType)
         startAt = try c.flexibleInt64(.startAt)
         endAt = try c.flexibleInt64(.endAt)
         name = try c.decode(String.self, forKey: .name)
