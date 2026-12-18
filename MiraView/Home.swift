@@ -3,6 +3,8 @@ import SwiftUI
 struct HomeView: View {
     @AppStorage(AppSettings.mirakurunURLKey) private var mirakurunURL = ""
     @AppStorage(AppSettings.epgstationURLKey) private var epgstationURL = ""
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @ObservedObject var channels: ChannelStore
     @ObservedObject var reserves: ReserveCenter
     let channelName: (Int64) -> String?
@@ -32,6 +34,7 @@ struct HomeView: View {
                     reserveSection
                     recentSection
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical)
             }
             .refreshable { await refresh(force: true) }
@@ -92,47 +95,61 @@ struct HomeView: View {
     @ViewBuilder
     private var liveSections: some View {
         if mirakurunURL.normalizedBaseURL != nil {
-            if channels.services.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
                 sectionHeader("放送中")
-                Group {
-                    if let error = channels.errorMessage {
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        ProgressView()
+                if channels.services.isEmpty {
+                    Group {
+                        if let error = channels.errorMessage {
+                            Text(error).font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            ProgressView()
+                        }
                     }
-                }
-                .padding(.horizontal)
-            } else {
-                ForEach(channels.sections) { section in
-                    VStack(alignment: .leading, spacing: 10) {
-                        sectionHeader("放送中・\(section.title)")
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: 12) {
-                                ForEach(section.services) { service in
-                                    Button {
-                                        onPlayChannel(service.id)
-                                    } label: {
-                                        LiveCard(service: service, program: channels.nowPrograms[service.id])
-                                    }
-                                    .buttonStyle(.plain)
-                                }
+                    .padding(.horizontal)
+                } else {
+                    ForEach(channels.sections) { section in
+                        VStack(alignment: .leading, spacing: 6) {
+                            // 放送波が1つだけなら小見出しは出さない
+                            if channels.sections.count > 1 {
+                                Text(section.title)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal)
                             }
-                            .padding(.horizontal)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(alignment: .top, spacing: 12) {
+                                    ForEach(section.services) { service in
+                                        Button {
+                                            onPlayChannel(service.id)
+                                        } label: {
+                                            LiveCard(service: service, program: channels.nowPrograms[service.id])
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.horizontal)
+                            }
                         }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     // MARK: 録画中・次の予約
+
+    /// 横に広い画面（iPad、iPhoneの横向き）では予約を2列に並べる
+    private var reserveColumns: Int {
+        (hSize == .regular || vSize == .compact) ? 2 : 1
+    }
 
     private var upcoming: [EPGReserveItem] {
         let now = Date()
         return reserves.items
             .filter { $0.endDate > now && !$0.isSkip }
             .sorted { $0.startAt < $1.startAt }
-            .prefix(5)
+            .prefix(reserveColumns == 2 ? 6 : 5)
             .map { $0 }
     }
 
@@ -141,40 +158,45 @@ struct HomeView: View {
         if epgstationURL.normalizedBaseURL != nil {
             VStack(alignment: .leading, spacing: 10) {
                 sectionHeader("録画中・次の予約")
-                VStack(spacing: 0) {
-                    if upcoming.isEmpty {
-                        Text(reserves.isLoading ? "読み込み中…" : (reserves.errorMessage ?? "予約はありません"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding()
-                    }
-                    ForEach(Array(upcoming.enumerated()), id: \.element.id) { index, item in
-                        Button {
-                            open(item)
-                        } label: {
-                            HStack {
-                                Text(GuideFormat.day.string(from: item.startDate))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 64, alignment: .leading)
-                                ReserveRow(item: item, channelName: channelName(item.channelId))
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
+                if upcoming.isEmpty {
+                    Text(reserves.isLoading ? "読み込み中…" : (reserves.errorMessage ?? "予約はありません"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
+                                             count: reserveColumns),
+                              alignment: .leading, spacing: 12) {
+                        ForEach(upcoming) { item in
+                            Button {
+                                open(item)
+                            } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text(GuideFormat.day.string(from: item.startDate))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 64, alignment: .leading)
+                                        .padding(.top, 2)
+                                    ReserveRow(item: item, channelName: channelName(item.channelId))
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.top, 4)
+                                }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                                .contentShape(RoundedRectangle(cornerRadius: 12))
                             }
-                            .padding(.horizontal)
-                            .padding(.vertical, 8)
-                        }
-                        .buttonStyle(.plain)
-                        if index < upcoming.count - 1 {
-                            Divider().padding(.leading)
+                            .buttonStyle(.plain)
                         }
                     }
+                    .padding(.horizontal)
                 }
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -214,6 +236,7 @@ struct HomeView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -234,24 +257,25 @@ struct HomeView: View {
 struct LiveCard: View {
     let service: MirakurunService
     let program: MirakurunProgram?
+    var highlighted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 if let key = service.remoteControlKeyId {
                     Text("\(key)")
-                        .font(.caption.weight(.bold).monospacedDigit())
+                        .font(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundStyle(.white)
-                        .frame(width: 22, height: 22)
-                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 5))
+                        .frame(width: 26, height: 26)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 6))
                 }
                 Text(service.name)
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Text(program?.name ?? "番組情報なし")
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
                 .lineLimit(2, reservesSpace: true)
             if let program {
                 TimelineView(.everyMinute) { context in
@@ -261,14 +285,19 @@ struct LiveCard: View {
                         .tint(.red)
                 }
                 Text("\(GuideFormat.time.string(from: program.startDate))〜\(GuideFormat.time.string(from: program.endDate))")
-                    .font(.caption2.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(12)
-        .frame(width: 200, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .padding(14)
+        .frame(width: 260, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+        .overlay {
+            if highlighted {
+                RoundedRectangle(cornerRadius: 14).stroke(Color.accentColor, lineWidth: 3)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 14))
     }
 }
 

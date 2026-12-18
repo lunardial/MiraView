@@ -78,6 +78,7 @@ struct PlayerView: View {
     @StateObject private var player = VLCPlayerController()
     @State private var index: Int
     @State private var showOverlay = true
+    @State private var showPanel = false
     @State private var hideTask: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
@@ -113,7 +114,9 @@ struct PlayerView: View {
                     .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
             }
 
-            // タップで表示切り替え、上下スワイプでチャンネル切り替え
+            // torne 風の操作：
+            // タップで情報の表示切り替え、左スワイプで前／右スワイプで次のチャンネル、
+            // 上スワイプでチャンネルパネル（放送中の番組一覧）を出し、下スワイプで閉じる
             Color.clear
                 .contentShape(Rectangle())
                 .ignoresSafeArea()
@@ -124,11 +127,12 @@ struct PlayerView: View {
                 .gesture(
                     DragGesture(minimumDistance: 30)
                         .onEnded { value in
-                            // 上スワイプで次、下スワイプで前のチャンネル
-                            if value.translation.height < -60 {
-                                change(by: +1)
-                            } else if value.translation.height > 60 {
-                                change(by: -1)
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            if abs(dx) > abs(dy) {
+                                if dx < -60 { change(by: -1) } else if dx > 60 { change(by: +1) }
+                            } else {
+                                if dy < -60 { setPanel(true) } else if dy > 60 { setPanel(false) }
                             }
                         }
                 )
@@ -136,6 +140,11 @@ struct PlayerView: View {
             if showOverlay {
                 overlay
                     .transition(.opacity)
+            }
+
+            if showPanel {
+                channelPanel
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .statusBarHidden(!showOverlay)
@@ -181,17 +190,91 @@ struct PlayerView: View {
 
             Spacer()
 
-            HStack(spacing: 40) {
-                Button { change(by: -1) } label: {
-                    Image(systemName: "chevron.down.circle.fill")
+            if !showPanel {
+                HStack(spacing: 40) {
+                    Button { change(by: -1) } label: {
+                        Image(systemName: "chevron.left.circle.fill")
+                    }
+                    Button { setPanel(true) } label: {
+                        Image(systemName: "rectangle.grid.1x2.fill")
+                            .font(.system(size: 28))
+                            .frame(width: 44, height: 44)
+                    }
+                    Button { change(by: +1) } label: {
+                        Image(systemName: "chevron.right.circle.fill")
+                    }
                 }
-                Button { change(by: +1) } label: {
-                    Image(systemName: "chevron.up.circle.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.bottom, 24)
+            }
+        }
+    }
+
+    // MARK: チャンネルパネル
+
+    private var channelPanel: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("放送中")
+                        .font(.headline)
+                    Spacer()
+                    Button { setPanel(false) } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.headline)
+                            .frame(width: 44, height: 32)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(Array(services.enumerated()), id: \.element.id) { i, service in
+                                Button {
+                                    index = i
+                                    play()
+                                } label: {
+                                    LiveCard(service: service, program: store.nowPrograms[service.id],
+                                             highlighted: i == index)
+                                }
+                                .buttonStyle(.plain)
+                                .id(service.id)
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    .onAppear {
+                        proxy.scrollTo(current?.id, anchor: .center)
+                    }
+                    .onChange(of: index) { _ in
+                        withAnimation { proxy.scrollTo(current?.id, anchor: .center) }
+                    }
                 }
             }
-            .font(.system(size: 44))
-            .foregroundStyle(.white.opacity(0.9))
-            .padding(.bottom, 24)
+            .padding(.vertical, 12)
+            .background(
+                LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .center)
+                    .ignoresSafeArea()
+            )
+            // パネルの上で下にスワイプしても閉じる
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 30).onEnded { value in
+                    if value.translation.height > 60 && abs(value.translation.height) > abs(value.translation.width) {
+                        setPanel(false)
+                    }
+                }
+            )
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func setPanel(_ visible: Bool) {
+        withAnimation(.easeOut(duration: 0.25)) { showPanel = visible }
+        if visible {
+            Task { await store.refreshNowPlayingIfStale() }
         }
     }
 
