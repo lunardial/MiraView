@@ -9,6 +9,35 @@ enum AppSettings {
     static let guideDaysKey = "guideDays"
     static let guideChannelTypeKey = "guideChannelType"
     static let seekIntervalKey = "seekInterval"
+    static let deinterlaceKey = "deinterlaceMode"
+}
+
+/// VLC のインターレース解除の方式
+enum DeinterlaceMode: String, CaseIterable, Identifiable {
+    case yadif2x, yadif, x, bob, linear, blend, off
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .yadif2x: return "Yadif 2x（なめらか・標準）"
+        case .yadif: return "Yadif（30コマ・軽め）"
+        case .x: return "X（文字のちらつきに強め）"
+        case .bob: return "Bob（軽い・ちらつきやすい）"
+        case .linear: return "Linear（軽い）"
+        case .blend: return "Blend（ちらつかない・残像あり）"
+        case .off: return "オフ"
+        }
+    }
+
+    static var current: DeinterlaceMode {
+        DeinterlaceMode(rawValue: UserDefaults.standard.string(forKey: AppSettings.deinterlaceKey) ?? "") ?? .yadif2x
+    }
+
+    /// VLCMediaPlayer に渡すオプション
+    var vlcOptions: [String] {
+        self == .off ? ["--deinterlace=0"] : ["--deinterlace=1", "--deinterlace-mode=\(rawValue)"]
+    }
 }
 
 /// サブチャンネルの判定

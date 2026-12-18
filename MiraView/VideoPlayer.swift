@@ -22,7 +22,7 @@ final class VODPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
     private var lastSeekAt = Date.distantPast
 
     init(programLength: Double) {
-        mediaPlayer = VLCMediaPlayer(options: ["--deinterlace=1", "--deinterlace-mode=yadif2x"])
+        mediaPlayer = VLCMediaPlayer(options: DeinterlaceMode.current.vlcOptions)
         self.programLength = programLength
         length = programLength
         super.init()

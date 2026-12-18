@@ -11,7 +11,7 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
 
     override init() {
         // 放送は1080iなのでインターレース解除を有効にする
-        mediaPlayer = VLCMediaPlayer(options: ["--deinterlace=1", "--deinterlace-mode=yadif2x"])
+        mediaPlayer = VLCMediaPlayer(options: DeinterlaceMode.current.vlcOptions)
         super.init()
         mediaPlayer.delegate = self
     }

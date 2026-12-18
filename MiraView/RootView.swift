@@ -250,6 +250,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.epgstationURLKey) private var epgstationURL = ""
     @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
     @AppStorage(AppSettings.seekIntervalKey) private var seekInterval = 10
+    @AppStorage(AppSettings.deinterlaceKey) private var deinterlace = DeinterlaceMode.yadif2x.rawValue
     @Environment(\.dismiss) private var dismiss
     @State private var mirakurunDraft = ""
     @State private var epgstationDraft = ""
@@ -287,6 +288,19 @@ struct SettingsView: View {
                     Text("EPGStation（番組表・予約・録画）")
                 } footer: {
                     Text("認証なしのEPGStationに対応しています。")
+                }
+
+                Section {
+                    Picker("インターレース解除", selection: $deinterlace) {
+                        ForEach(DeinterlaceMode.allCases) { mode in
+                            Text(mode.label).tag(mode.rawValue)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                } header: {
+                    Text("画質")
+                } footer: {
+                    Text("放送は1080iなので、表示のためにインターレース解除が必要です。スタッフロールなど細かい文字がちらつく場合は、方式を変えて比べてください。次に再生を始めたときから反映されます。")
                 }
 
                 Section {
