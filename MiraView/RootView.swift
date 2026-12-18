@@ -68,7 +68,7 @@ struct MainTabView: View {
             channels.showSubchannels = showSubchannels
             if mirakurunURL.normalizedBaseURL == nil { showSettings = true }
         }
-        .onChange(of: showSubchannels) { newValue in
+        .onChange(of: showSubchannels) { _, newValue in
             channels.showSubchannels = newValue
         }
     }
@@ -129,7 +129,7 @@ struct PlaceholderTab: View {
             .padding()
             .navigationTitle(title)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
+                ToolbarItem(placement: .topBarTrailing) { SettingsButton(action: openSettings) }
             }
         }
     }
@@ -149,7 +149,7 @@ struct LiveView: View {
             content
                 .navigationTitle("ライブ")
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
+                    ToolbarItem(placement: .topBarTrailing) { SettingsButton(action: openSettings) }
                 }
         }
     }

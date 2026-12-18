@@ -110,7 +110,7 @@ struct ReservesView: View {
             content
                 .navigationTitle("録画予約")
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         if reserves.isLoading {
                             ProgressView()
                         } else {
@@ -121,7 +121,7 @@ struct ReservesView: View {
                             }
                         }
                     }
-                    ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
+                    ToolbarItem(placement: .topBarTrailing) { SettingsButton(action: openSettings) }
                 }
         }
         .task {

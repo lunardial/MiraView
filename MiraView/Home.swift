@@ -40,7 +40,7 @@ struct HomeView: View {
             .refreshable { await refresh(force: true) }
             .navigationTitle("ホーム")
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
+                ToolbarItem(placement: .topBarTrailing) { SettingsButton(action: openSettings) }
             }
         }
         .task(id: epgstationURL) {

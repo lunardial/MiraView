@@ -2,7 +2,7 @@ name: MiraView
 options:
   bundleIdPrefix: local.miraview
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "26.0"
 targets:
   MiraView:
     type: application
@@ -37,3 +37,4 @@ targets:
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

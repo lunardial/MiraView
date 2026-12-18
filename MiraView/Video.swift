@@ -109,10 +109,10 @@ struct VideoView: View {
                     }
                 }
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
+                    ToolbarItem(placement: .topBarTrailing) { SettingsButton(action: openSettings) }
                 }
         }
-        .onChange(of: searchText) { text in
+        .onChange(of: searchText) { _, text in
             if text.isEmpty { Task { await store.reload(keyword: "") } }
         }
         .task(id: epgstationURL) {

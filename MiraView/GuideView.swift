@@ -47,7 +47,7 @@ struct GuideView: View {
                 .navigationTitle("番組表")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) {
+                    ToolbarItem(placement: .topBarLeading) {
                         Menu {
                             Picker("表示期間", selection: $days) {
                                 Text("今日・明日").tag(2)
@@ -59,7 +59,7 @@ struct GuideView: View {
                                 .labelStyle(.titleAndIcon)
                         }
                     }
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         if guide.isLoading || guide.isLoadingMore {
                             ProgressView()
                         } else {
@@ -70,14 +70,14 @@ struct GuideView: View {
                             }
                         }
                     }
-                    ToolbarItem(placement: .navigationBarTrailing) { SettingsButton(action: openSettings) }
+                    ToolbarItem(placement: .topBarTrailing) { SettingsButton(action: openSettings) }
                 }
         }
         .task(id: "\(epgstationURL)|\(days)") {
             guide.setShowSubchannels(showSubchannels)
             await reload()
         }
-        .onChange(of: showSubchannels) { newValue in
+        .onChange(of: showSubchannels) { _, newValue in
             guide.setShowSubchannels(newValue)
         }
         .sheet(item: $selection) { selection in
@@ -251,7 +251,7 @@ struct GuideListView: View {
                     .padding(.horizontal)
                     .padding(.vertical, 8)
                 }
-                .onChange(of: selectedChannelId) { id in
+                .onChange(of: selectedChannelId) { _, id in
                     withAnimation { proxy.scrollTo(id, anchor: .center) }
                 }
             }

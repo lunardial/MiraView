@@ -12,8 +12,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Select Xcode 26
+        run: |
+          # 標準は古いXcodeのことがあるので、入っている中で一番新しいXcode 26を使う（iOS 26 SDKが必要）
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "Xcode 26 が見つかりません"; ls -d /Applications/Xcode*.app; exit 1; fi
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen

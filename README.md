@@ -1,6 +1,6 @@
 # MiraView
 
-自宅の Mirakurun から無変換TSを直接受けて、iPhone / iPad でテレビを見るための最小アプリです。
+自宅の Mirakurun から無変換TSを直接受けて、iPhone / iPad でテレビを見るためのアプリです（iOS / iPadOS 26 以降）。
 Android TV 向けの [Komorebi](https://github.com/BeerEgg2001/Komorebi) に着想を得ていますが、コードは新しく書いています。
 
 ## できること（v0.2）

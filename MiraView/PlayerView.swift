@@ -249,7 +249,7 @@ struct PlayerView: View {
                     .onAppear {
                         proxy.scrollTo(current?.id, anchor: .center)
                     }
-                    .onChange(of: index) { _ in
+                    .onChange(of: index) { _, _ in
                         withAnimation { proxy.scrollTo(current?.id, anchor: .center) }
                     }
                 }
