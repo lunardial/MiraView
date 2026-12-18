@@ -193,6 +193,7 @@ final class GuideGridController: UIViewController, UICollectionViewDataSource, U
     private var columns: [GuideColumn] = []
     private var states: [Int64: ReserveState] = [:]
     private var dataSignature = ""
+    private var channelSignature = ""
     private var timer: Timer?
 
     override func viewDidLoad() {
@@ -253,6 +254,13 @@ final class GuideGridController: UIViewController, UICollectionViewDataSource, U
             }
             layout.setData(columns: columns, rangeStart: rangeStart, rangeEnd: rangeEnd)
             collectionView.reloadData()
+            // 放送波の切り替えなどで並ぶチャンネルが変わったら、左端に戻す（縦位置はそのまま）
+            let channels = schedules.map { String($0.channel.id) }.joined(separator: ",")
+            if channels != channelSignature {
+                channelSignature = channels
+                collectionView.layoutIfNeeded()
+                collectionView.setContentOffset(CGPoint(x: 0, y: collectionView.contentOffset.y), animated: false)
+            }
         } else {
             // 予約状態だけ変わった場合は、見えているマスの表示だけ更新する
             for cell in collectionView.visibleCells {

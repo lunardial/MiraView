@@ -31,6 +31,7 @@ enum GuideFormat {
 struct GuideView: View {
     @AppStorage(AppSettings.epgstationURLKey) private var epgstationURL = ""
     @AppStorage(AppSettings.guideDaysKey) private var days = 2
+    @AppStorage(AppSettings.guideChannelTypeKey) private var channelType = GuideChannelType.all.rawValue
     @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @ObservedObject var guide: GuideStore
@@ -41,6 +42,7 @@ struct GuideView: View {
     var body: some View {
         NavigationStack {
             content
+                .safeAreaInset(edge: .top, spacing: 0) { typePicker }
                 .navigationTitle("番組表")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -84,6 +86,38 @@ struct GuideView: View {
         }
     }
 
+    /// 番組表に実際にある放送波だけを選択肢に出す
+    private var availableTypes: [GuideChannelType] {
+        let present = Set(guide.visible.map { $0.channel.channelType })
+        return GuideChannelType.allCases.filter { $0 == .all || present.contains($0.rawValue) }
+    }
+
+    private var selectedType: GuideChannelType {
+        let type = GuideChannelType(rawValue: channelType) ?? .all
+        return availableTypes.contains(type) ? type : .all
+    }
+
+    @ViewBuilder
+    private var typePicker: some View {
+        if availableTypes.count > 2 {
+            VStack(spacing: 0) {
+                Picker("放送波", selection: Binding(get: { selectedType },
+                                                  set: { channelType = $0.rawValue })) {
+                    ForEach(availableTypes) { type in
+                        Text(type.label).tag(type)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 420)
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+                Divider()
+            }
+            .frame(maxWidth: .infinity)
+            .background(.bar)
+        }
+    }
+
     private var daysLabel: String {
         switch days {
         case 3: return "3日間"
@@ -94,7 +128,9 @@ struct GuideView: View {
 
     @ViewBuilder
     private var content: some View {
-        let schedules = guide.visible
+        let schedules = selectedType == .all
+            ? guide.visible
+            : guide.visible.filter { $0.channel.channelType == selectedType.rawValue }
         if epgstationURL.normalizedBaseURL == nil {
             MessageView(icon: "calendar",
                         title: "EPGStationが未設定です",
@@ -122,6 +158,24 @@ struct GuideView: View {
     private func reload() async {
         guard let url = epgstationURL.normalizedBaseURL else { return }
         await guide.load(baseURL: url, days: days)
+    }
+}
+
+enum GuideChannelType: String, CaseIterable, Identifiable {
+    case gr = "GR"
+    case bs = "BS"
+    case cs = "CS"
+    case all = "ALL"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .gr: return "地デジ"
+        case .bs: return "BS"
+        case .cs: return "CS"
+        case .all: return "すべて"
+        }
     }
 }
 

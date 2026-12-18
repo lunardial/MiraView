@@ -7,6 +7,7 @@ enum AppSettings {
     static let showSubchannelsKey = "showSubchannels"
     static let epgstationURLKey = "epgstationURL"
     static let guideDaysKey = "guideDays"
+    static let guideChannelTypeKey = "guideChannelType"
 }
 
 /// サブチャンネルの判定
