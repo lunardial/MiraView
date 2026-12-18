@@ -249,6 +249,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.mirakurunURLKey) private var mirakurunURL = ""
     @AppStorage(AppSettings.epgstationURLKey) private var epgstationURL = ""
     @AppStorage(AppSettings.showSubchannelsKey) private var showSubchannels = false
+    @AppStorage(AppSettings.seekIntervalKey) private var seekInterval = 10
     @Environment(\.dismiss) private var dismiss
     @State private var mirakurunDraft = ""
     @State private var epgstationDraft = ""
@@ -286,6 +287,16 @@ struct SettingsView: View {
                     Text("EPGStation（番組表・予約・録画）")
                 } footer: {
                     Text("認証なしのEPGStationに対応しています。")
+                }
+
+                Section {
+                    Picker("ダブルタップで移動する秒数", selection: $seekInterval) {
+                        ForEach([5, 10, 15, 20, 30, 60], id: \.self) { Text("\($0)秒").tag($0) }
+                    }
+                } header: {
+                    Text("録画の再生")
+                } footer: {
+                    Text("画面の左半分をダブルタップで戻る、右半分で進む。続けてタップするとさらに移動し、長押しで2倍速になります。")
                 }
 
                 Section {
