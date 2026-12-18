@@ -109,6 +109,8 @@ struct VODVideoView: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .black
+        // タップは上に重ねたSwiftUIの層で受け取る（VLCが中に作る部品にタップを取られないように）
+        view.isUserInteractionEnabled = false
         controller.mediaPlayer.drawable = view
         return view
     }
@@ -150,14 +152,18 @@ struct VideoPlayerView: View {
                     .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
             }
 
+            // 画面のどこをタップしても操作ボタンの表示・非表示を切り替える
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation { showControls.toggle() }
+                    if showControls { scheduleHide() }
+                }
+
             if showControls {
                 controls.transition(.opacity)
             }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation { showControls.toggle() }
-            if showControls { scheduleHide() }
         }
         .statusBarHidden(!showControls)
         .persistentSystemOverlays(.hidden)

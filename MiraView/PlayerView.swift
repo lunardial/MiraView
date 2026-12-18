@@ -60,6 +60,8 @@ struct VLCVideoView: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .black
+        // タップやスワイプは上に重ねたSwiftUIの層で受け取る
+        view.isUserInteractionEnabled = false
         controller.mediaPlayer.drawable = view
         return view
     }
@@ -111,27 +113,31 @@ struct PlayerView: View {
                     .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
             }
 
+            // タップで表示切り替え、上下スワイプでチャンネル切り替え
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation { showOverlay.toggle() }
+                    if showOverlay { scheduleHide() }
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 30)
+                        .onEnded { value in
+                            // 上スワイプで次、下スワイプで前のチャンネル
+                            if value.translation.height < -60 {
+                                change(by: +1)
+                            } else if value.translation.height > 60 {
+                                change(by: -1)
+                            }
+                        }
+                )
+
             if showOverlay {
                 overlay
                     .transition(.opacity)
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation { showOverlay.toggle() }
-            if showOverlay { scheduleHide() }
-        }
-        .gesture(
-            DragGesture(minimumDistance: 30)
-                .onEnded { value in
-                    // 上スワイプで次、下スワイプで前のチャンネル
-                    if value.translation.height < -60 {
-                        change(by: +1)
-                    } else if value.translation.height > 60 {
-                        change(by: -1)
-                    }
-                }
-        )
         .statusBarHidden(!showOverlay)
         .persistentSystemOverlays(.hidden)
         .onAppear {
