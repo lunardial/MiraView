@@ -25,13 +25,16 @@ final class VODPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
         mediaPlayer.media = media
         isBuffering = true
         mediaPlayer.play()
+        startPolling()
     }
 
     func togglePlay() {
         if mediaPlayer.isPlaying {
             mediaPlayer.pause()
+            isPlaying = false
         } else {
             mediaPlayer.play()
+            isPlaying = true
         }
     }
 
@@ -48,36 +51,54 @@ final class VODPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
         currentTime = fraction * length
     }
 
+    deinit {
+        timer?.invalidate()
+    }
+
     func stop() {
+        timer?.invalidate()
+        timer = nil
         mediaPlayer.stop()
+    }
+
+    // VLC の「再生時刻が変わった」通知は1秒に何十回も来ることがあり、そのたびに画面を描き直すと
+    // 操作を受け付けなくなる。代わりに0.5秒ごとに状態を読みに行き、変わったときだけ画面に反映する
+    private var timer: Timer?
+    private var lengthKnown = false
+
+    private func startPolling() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+    }
+
+    private func tick() {
+        let milliseconds = mediaPlayer.time.intValue
+        let time = Double(milliseconds) / 1000
+        if abs(time - currentTime) >= 0.25 { currentTime = time }
+        let playing = mediaPlayer.isPlaying
+        if playing != isPlaying { isPlaying = playing }
+        if milliseconds > 0 && isBuffering { isBuffering = false }
+        if !lengthKnown, let mediaLength = mediaPlayer.media?.length.intValue, mediaLength > 0 {
+            length = Double(mediaLength) / 1000
+            lengthKnown = true
+        }
     }
 
     func mediaPlayerStateChanged(_ aNotification: Notification) {
         let state = mediaPlayer.state
-        let playing = mediaPlayer.isPlaying
         DispatchQueue.main.async {
-            self.isPlaying = playing
             switch state {
             case .error:
                 self.isBuffering = false
                 self.errorMessage = "再生できませんでした"
-            case .ended, .stopped, .paused:
+            case .ended, .stopped:
                 self.isBuffering = false
+                self.isPlaying = false
             default:
                 break
             }
-        }
-    }
-
-    func mediaPlayerTimeChanged(_ aNotification: Notification) {
-        let time = Double(mediaPlayer.time.intValue) / 1000
-        let mediaLength = Double(mediaPlayer.media?.length.intValue ?? 0) / 1000
-        let playing = mediaPlayer.isPlaying
-        DispatchQueue.main.async {
-            self.isBuffering = false
-            self.isPlaying = playing
-            self.currentTime = time
-            if mediaLength > 0 { self.length = mediaLength }
         }
     }
 }

@@ -169,10 +169,13 @@ struct EPGRecordedItem: Decodable, Identifiable, Hashable {
     var endDate: Date { Date(timeIntervalSince1970: Double(endAt) / 1000) }
     var duration: TimeInterval { Double(endAt - startAt) / 1000 }
 
-    /// 一覧の並び：エンコード済み → 元のTS の順
+    /// 並び：元のTS → エンコード済み の順
     var playableFiles: [EPGVideoFile] {
-        videoFiles.sorted { ($0.isTS ? 1 : 0, $0.id) < ($1.isTS ? 1 : 0, $1.id) }
+        videoFiles.sorted { ($0.isTS ? 0 : 1, $0.id) < ($1.isTS ? 0 : 1, $1.id) }
     }
+
+    /// 一覧をタップしたときに再生するファイル（元のTSがあればそれ）
+    var defaultFile: EPGVideoFile? { playableFiles.first }
 }
 
 struct ReserveEntry {

@@ -92,9 +92,10 @@ struct VideoView: View {
     let openSettings: () -> Void
     @State private var searchText = ""
     @State private var playback: VideoPlayback?
+    @State private var path: [EPGRecordedItem] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
                 .searchable(text: $searchText, prompt: "番組名で検索")
                 .onSubmit(of: .search) {
@@ -143,8 +144,28 @@ struct VideoView: View {
         } else {
             List {
                 ForEach(store.items) { item in
-                    NavigationLink(value: item) {
+                    // タップでそのまま再生（元のTSを優先）。長押しで詳細や別のファイル
+                    Button {
+                        if let file = item.defaultFile { play(item, file) } else { path.append(item) }
+                    } label: {
                         RecordedRow(item: item, client: store.client, channelName: channelName(item.channelId))
+                    }
+                    .foregroundStyle(.primary)
+                    .contextMenu {
+                        Button {
+                            path.append(item)
+                        } label: {
+                            Label("詳細を見る", systemImage: "info.circle")
+                        }
+                        ForEach(item.playableFiles) { file in
+                            Button {
+                                play(item, file)
+                            } label: {
+                                Label(file.isTS ? "元のTSを再生（\(file.sizeText)）"
+                                                : "\(file.name.isEmpty ? "エンコード済み" : file.name)を再生（\(file.sizeText)）",
+                                      systemImage: "play")
+                            }
+                        }
                     }
                     .onAppear {
                         if item.id == store.items.last?.id {
