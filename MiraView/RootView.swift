@@ -18,6 +18,7 @@ struct MainTabView: View {
     @StateObject private var channels = ChannelStore()
     @StateObject private var guide = GuideStore()
     @StateObject private var reserves = ReserveCenter()
+    @StateObject private var videos = VideoStore()
     @State private var tab: MainTab = .live
     @State private var showSettings = false
     @State private var playing: PlayerSelection?
@@ -37,10 +38,7 @@ struct MainTabView: View {
             .tabItem { Label("ライブ", systemImage: "tv") }
             .tag(MainTab.live)
 
-            PlaceholderTab(title: "ビデオ",
-                           icon: "film",
-                           message: "EPGStationの録画番組を再生できるようにする予定です。",
-                           openSettings: openSettings)
+            VideoView(store: videos, channelName: channelName, openSettings: openSettings)
                 .tabItem { Label("ビデオ", systemImage: "film") }
                 .tag(MainTab.video)
 

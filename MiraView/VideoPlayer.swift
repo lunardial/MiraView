@@ -1,0 +1,233 @@
+import SwiftUI
+import UIKit
+import MobileVLCKit
+
+// 録画再生用のプレイヤー（シーク・早送り・巻き戻しあり）
+
+final class VODPlayerController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
+    let mediaPlayer: VLCMediaPlayer
+    @Published var isBuffering = true
+    @Published var isPlaying = false
+    @Published var currentTime: Double = 0      // 秒
+    @Published var length: Double = 0           // 秒（分かるまでは番組の長さを使う）
+    @Published var errorMessage: String?
+
+    init(fallbackLength: Double) {
+        mediaPlayer = VLCMediaPlayer(options: ["--deinterlace=1", "--deinterlace-mode=yadif2x"])
+        length = fallbackLength
+        super.init()
+        mediaPlayer.delegate = self
+    }
+
+    func open(url: URL) {
+        let media = VLCMedia(url: url)
+        media.addOptions(["network-caching": 1000])
+        mediaPlayer.media = media
+        isBuffering = true
+        mediaPlayer.play()
+    }
+
+    func togglePlay() {
+        if mediaPlayer.isPlaying {
+            mediaPlayer.pause()
+        } else {
+            mediaPlayer.play()
+        }
+    }
+
+    func jump(by seconds: Int32) {
+        if seconds >= 0 {
+            mediaPlayer.jumpForward(seconds)
+        } else {
+            mediaPlayer.jumpBackward(-seconds)
+        }
+    }
+
+    func seek(toFraction fraction: Double) {
+        mediaPlayer.position = Float(min(max(fraction, 0), 1))
+        currentTime = fraction * length
+    }
+
+    func stop() {
+        mediaPlayer.stop()
+    }
+
+    func mediaPlayerStateChanged(_ aNotification: Notification) {
+        let state = mediaPlayer.state
+        let playing = mediaPlayer.isPlaying
+        DispatchQueue.main.async {
+            self.isPlaying = playing
+            switch state {
+            case .error:
+                self.isBuffering = false
+                self.errorMessage = "再生できませんでした"
+            case .ended, .stopped, .paused:
+                self.isBuffering = false
+            default:
+                break
+            }
+        }
+    }
+
+    func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        let time = Double(mediaPlayer.time.intValue) / 1000
+        let mediaLength = Double(mediaPlayer.media?.length.intValue ?? 0) / 1000
+        let playing = mediaPlayer.isPlaying
+        DispatchQueue.main.async {
+            self.isBuffering = false
+            self.isPlaying = playing
+            self.currentTime = time
+            if mediaLength > 0 { self.length = mediaLength }
+        }
+    }
+}
+
+struct VODVideoView: UIViewRepresentable {
+    let controller: VODPlayerController
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        controller.mediaPlayer.drawable = view
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+struct VideoPlayerView: View {
+    let playback: VideoPlayback
+    @StateObject private var player: VODPlayerController
+    @State private var showControls = true
+    @State private var hideTask: Task<Void, Never>?
+    @State private var scrubbing = false
+    @State private var scrubValue: Double = 0
+    @Environment(\.dismiss) private var dismiss
+
+    init(playback: VideoPlayback) {
+        self.playback = playback
+        _player = StateObject(wrappedValue: VODPlayerController(fallbackLength: playback.duration))
+    }
+
+    private var fraction: Double {
+        player.length > 0 ? min(player.currentTime / player.length, 1) : 0
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VODVideoView(controller: player)
+                .ignoresSafeArea()
+
+            if player.isBuffering {
+                ProgressView().tint(.white).scaleEffect(1.5)
+            }
+            if let message = player.errorMessage {
+                Text(message)
+                    .foregroundStyle(.white)
+                    .padding()
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+            }
+
+            if showControls {
+                controls.transition(.opacity)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation { showControls.toggle() }
+            if showControls { scheduleHide() }
+        }
+        .statusBarHidden(!showControls)
+        .persistentSystemOverlays(.hidden)
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            player.open(url: playback.url)
+            scheduleHide()
+        }
+        .onDisappear {
+            hideTask?.cancel()
+            player.stop()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    private var controls: some View {
+        VStack {
+            HStack(alignment: .top) {
+                Text(playback.title)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title)
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+            }
+            .padding()
+            .background(
+                LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+            )
+
+            Spacer()
+
+            HStack(spacing: 48) {
+                Button { player.jump(by: -10); scheduleHide() } label: {
+                    Image(systemName: "gobackward.10")
+                }
+                Button { player.togglePlay(); scheduleHide() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 52))
+                }
+                Button { player.jump(by: 30); scheduleHide() } label: {
+                    Image(systemName: "goforward.30")
+                }
+            }
+            .font(.system(size: 36))
+            .foregroundStyle(.white)
+
+            Spacer()
+
+            VStack(spacing: 4) {
+                Slider(value: Binding(get: { scrubbing ? scrubValue : fraction },
+                                      set: { scrubValue = $0 }),
+                       in: 0...1,
+                       onEditingChanged: { editing in
+                    scrubbing = editing
+                    if editing {
+                        hideTask?.cancel()
+                    } else {
+                        player.seek(toFraction: scrubValue)
+                        scheduleHide()
+                    }
+                })
+                .tint(.white)
+                HStack {
+                    Text(VideoFormat.clock((scrubbing ? scrubValue : fraction) * player.length))
+                    Spacer()
+                    Text("-" + VideoFormat.clock(max(player.length - (scrubbing ? scrubValue : fraction) * player.length, 0)))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.9))
+            }
+            .padding()
+            .background(
+                LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+            )
+        }
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled && !scrubbing && player.isPlaying {
+                withAnimation { showControls = false }
+            }
+        }
+    }
+}

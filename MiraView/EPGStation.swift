@@ -101,6 +101,80 @@ struct EPGReserveItem: Decodable, Identifiable {
     }
 }
 
+struct EPGVideoFile: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+    let filename: String?
+    let type: String       // "ts" / "encoded"
+    let size: Int64
+
+    private enum CodingKeys: String, CodingKey { case id, name, filename, type, size }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try Int(c.flexibleInt64(.id))
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        filename = try c.decodeIfPresent(String.self, forKey: .filename)
+        type = try c.decodeIfPresent(String.self, forKey: .type) ?? "ts"
+        size = try c.flexibleInt64IfPresent(.size) ?? 0
+    }
+
+    var isTS: Bool { type == "ts" }
+
+    var sizeText: String {
+        ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+    }
+}
+
+struct EPGRecordedItem: Decodable, Identifiable, Hashable {
+    let id: Int
+    let ruleId: Int?
+    let programId: Int64?
+    let channelId: Int64
+    let startAt: Int64
+    let endAt: Int64
+    let name: String
+    let description: String?
+    let extended: String?
+    let isRecording: Bool
+    let isEncoding: Bool
+    let isProtected: Bool
+    let thumbnails: [Int]
+    let videoFiles: [EPGVideoFile]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, ruleId, programId, channelId, startAt, endAt, name, description, extended
+        case isRecording, isEncoding, isProtected, thumbnails, videoFiles
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try Int(c.flexibleInt64(.id))
+        ruleId = try c.flexibleInt64IfPresent(.ruleId).map { Int($0) }
+        programId = try c.flexibleInt64IfPresent(.programId)
+        channelId = try c.flexibleInt64(.channelId)
+        startAt = try c.flexibleInt64(.startAt)
+        endAt = try c.flexibleInt64(.endAt)
+        name = try c.decode(String.self, forKey: .name)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        extended = try c.decodeIfPresent(String.self, forKey: .extended)
+        isRecording = try c.flexibleBool(.isRecording)
+        isEncoding = try c.flexibleBool(.isEncoding)
+        isProtected = try c.flexibleBool(.isProtected)
+        thumbnails = (try? c.decodeIfPresent([Int].self, forKey: .thumbnails)) ?? []
+        videoFiles = try c.decodeIfPresent([EPGVideoFile].self, forKey: .videoFiles) ?? []
+    }
+
+    var startDate: Date { Date(timeIntervalSince1970: Double(startAt) / 1000) }
+    var endDate: Date { Date(timeIntervalSince1970: Double(endAt) / 1000) }
+    var duration: TimeInterval { Double(endAt - startAt) / 1000 }
+
+    /// 一覧の並び：エンコード済み → 元のTS の順
+    var playableFiles: [EPGVideoFile] {
+        videoFiles.sorted { ($0.isTS ? 1 : 0, $0.id) < ($1.isTS ? 1 : 0, $1.id) }
+    }
+}
+
 struct ReserveEntry {
     let reserveId: Int
     let ruleId: Int?
@@ -154,6 +228,28 @@ struct EPGStationClient {
             "limit": "1000",
         ])
         return try JSONDecoder().decode(Reserves.self, from: data).reserves
+    }
+
+    /// 録画番組の一覧（新しい順）
+    func recorded(offset: Int, limit: Int, keyword: String?) async throws -> (items: [EPGRecordedItem], total: Int) {
+        struct Records: Decodable { let records: [EPGRecordedItem]; let total: Int }
+        var query = [
+            "isHalfWidth": "true",
+            "offset": String(offset),
+            "limit": String(limit),
+        ]
+        if let keyword, !keyword.isEmpty { query["keyword"] = keyword }
+        let data = try await send(path: "api/recorded", query: query)
+        let records = try JSONDecoder().decode(Records.self, from: data)
+        return (records.records, records.total)
+    }
+
+    func thumbnailURL(_ thumbnailId: Int) -> URL {
+        baseURL.appendingPathComponent("api/thumbnails/\(thumbnailId)")
+    }
+
+    func videoURL(_ videoFileId: Int) -> URL {
+        baseURL.appendingPathComponent("api/videos/\(videoFileId)")
     }
 
     /// 番組IDを指定して手動予約する（保存先やエンコードはEPGStationの既定値）
