@@ -32,7 +32,7 @@ final class ReserveCenter: ObservableObject {
             errorMessage = nil
         } catch {
             if (error as? URLError)?.code == .cancelled || Task.isCancelled { return }
-            errorMessage = error.localizedDescription
+            errorMessage = error.readableDescription
         }
     }
 
@@ -249,7 +249,7 @@ struct ReservesView: View {
         do {
             try await operation()
         } catch {
-            actionMessage = error.localizedDescription
+            actionMessage = error.readableDescription
         }
     }
 

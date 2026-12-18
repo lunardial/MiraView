@@ -57,6 +57,32 @@ struct EPGReserveItem: Decodable, Identifiable {
     let extended: String?
     let genre1: Int?
 
+    private enum CodingKeys: String, CodingKey {
+        case id, ruleId, isSkip, isConflict, isOverlap, isTimeSpecified, programId, channelId
+        case channelType, startAt, endAt, name, description, extended, genre1
+    }
+
+    // EPGStation のDBがMySQL/PostgreSQLだと、bigint の列（channelId など）が文字列で返ってくるため、
+    // 数値・文字列のどちらでも読めるようにする
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try Int(c.flexibleInt64(.id))
+        ruleId = try c.flexibleInt64IfPresent(.ruleId).map { Int($0) }
+        isSkip = try c.flexibleBool(.isSkip)
+        isConflict = try c.flexibleBool(.isConflict)
+        isOverlap = try c.flexibleBool(.isOverlap)
+        isTimeSpecified = try c.flexibleBoolIfPresent(.isTimeSpecified)
+        programId = try c.flexibleInt64IfPresent(.programId)
+        channelId = try c.flexibleInt64(.channelId)
+        channelType = try c.decode(String.self, forKey: .channelType)
+        startAt = try c.flexibleInt64(.startAt)
+        endAt = try c.flexibleInt64(.endAt)
+        name = try c.decode(String.self, forKey: .name)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        extended = try c.decodeIfPresent(String.self, forKey: .extended)
+        genre1 = try c.flexibleInt64IfPresent(.genre1).map { Int($0) }
+    }
+
     var startDate: Date { Date(timeIntervalSince1970: Double(startAt) / 1000) }
     var endDate: Date { Date(timeIntervalSince1970: Double(endAt) / 1000) }
 
@@ -172,6 +198,61 @@ struct EPGStationClient {
     }
 }
 
+extension KeyedDecodingContainer {
+    func flexibleInt64IfPresent(_ key: Key) throws -> Int64? {
+        guard contains(key), try !decodeNil(forKey: key) else { return nil }
+        if let value = try? decode(Int64.self, forKey: key) { return value }
+        if let value = try? decode(Double.self, forKey: key) { return Int64(value) }
+        let text = try decode(String.self, forKey: key)
+        guard let value = Int64(text) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self,
+                                                   debugDescription: "数値として読めません: \(text)")
+        }
+        return value
+    }
+
+    func flexibleInt64(_ key: Key) throws -> Int64 {
+        guard let value = try flexibleInt64IfPresent(key) else {
+            throw DecodingError.keyNotFound(key, .init(codingPath: codingPath, debugDescription: "値がありません"))
+        }
+        return value
+    }
+
+    func flexibleBoolIfPresent(_ key: Key) throws -> Bool? {
+        guard contains(key), try !decodeNil(forKey: key) else { return nil }
+        if let value = try? decode(Bool.self, forKey: key) { return value }
+        if let value = try? decode(Int.self, forKey: key) { return value != 0 }
+        let text = try decode(String.self, forKey: key).lowercased()
+        return text == "true" || text == "1"
+    }
+
+    func flexibleBool(_ key: Key) throws -> Bool {
+        try flexibleBoolIfPresent(key) ?? false
+    }
+}
+
+extension Error {
+    /// 読み取り失敗のときは、どの項目で失敗したかが分かるメッセージにする
+    var readableDescription: String {
+        guard let error = self as? DecodingError else { return localizedDescription }
+        func path(_ context: DecodingError.Context) -> String {
+            context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }.joined(separator: ".")
+        }
+        switch error {
+        case .typeMismatch(let type, let context):
+            return "データの読み取りに失敗しました（\(path(context)) が \(type) ではありません）"
+        case .valueNotFound(_, let context):
+            return "データの読み取りに失敗しました（\(path(context)) が空です）"
+        case .keyNotFound(let key, let context):
+            return "データの読み取りに失敗しました（\(path(context)).\(key.stringValue) がありません）"
+        case .dataCorrupted(let context):
+            return "データの読み取りに失敗しました（\(path(context))：\(context.debugDescription)）"
+        @unknown default:
+            return localizedDescription
+        }
+    }
+}
+
 extension Date {
     var milliseconds: Int64 { Int64((timeIntervalSince1970 * 1000).rounded()) }
 }
@@ -224,7 +305,7 @@ final class GuideStore: ObservableObject {
             if Task.isCancelled { return }
             schedules = []
             updateVisible()
-            errorMessage = error.localizedDescription
+            errorMessage = error.readableDescription
             isLoading = false
             return
         }
