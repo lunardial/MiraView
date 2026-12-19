@@ -22,11 +22,13 @@ Android TV 向けの [Komorebi](https://github.com/BeerEgg2001/Komorebi) に着�
 
 ---
 
-## 0. 完成版をダウンロードする
+## 0. バージョンとリリース
 
-完成版は GitHub の [Releases](../../releases) に置いてあります。最新版の `MiraView-vX.Y.Z.ipa` をダウンロードして、「2. Windows から iPhone / iPad に入れる」に進んでください。自分でビルドする必要はありません。
+今のバージョンは `project.yml` の `MARKETING_VERSION`（1.0.0）です。まだ Releases での公開はしていないので、.ipa は「1. GitHub でビルドする」の手順で Actions から取り出してください。
 
-### 新しいバージョンを出すとき
+### リリースを作るとき（GitHub の Releases に .ipa を置く場合）
+
+Releases に置いたファイルは誰でもダウンロードできるようになります。公開してよいときだけ行ってください。
 
 1. `project.yml` の `MARKETING_VERSION` を上げる（不具合の修正なら 1.0.1、機能の追加なら 1.1.0 のように）
 2. 必要なら `docs/releases/vX.Y.Z.md` にリリースノートを書く（なければ変更履歴から自動で作られます）
@@ -69,6 +71,10 @@ Sideloadly か AltStore のどちらかを使います。手軽なのは Sideloa
 - Mirakurun の `server.yml` の `allowIPv4CidrRanges` に、iPhone のいる LAN（例：`192.168.1.0/24`）が入っているか確認する。
 - iPhone の 設定 → MiraView → ローカルネットワーク がオンになっているか確認する。
 - 映像が途切れる場合は `PlayerView.swift` の `network-caching` を 300 → 1000 などに増やす。
+
+## ライセンス
+
+MiraView は [MIT License](LICENSE) で公開しています。
 
 ## 使用しているソフトウェア
 
