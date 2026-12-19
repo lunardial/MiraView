@@ -30,7 +30,7 @@ jobs:
         run: |
           VERSION=$(grep -E '^[[:space:]]*MARKETING_VERSION:' project.yml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
           echo "MARKETING_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "アプリのバージョン: $VERSION（ビルド番号 ${{ github.run_number }}）"
+          echo "アプリのバージョン: ${VERSION}（ビルド番号 ${{ github.run_number }}）"
           # タグでのビルドなら、タグの番号と project.yml のバージョンが一致しているか確認する
           if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
             echo "タグ $GITHUB_REF_NAME と project.yml の MARKETING_VERSION ($VERSION) が一致しません"
