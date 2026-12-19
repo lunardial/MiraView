@@ -28,7 +28,7 @@ jobs:
 
       - name: Check version
         run: |
-          VERSION=$(grep -E '^\s*MARKETING_VERSION:' project.yml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION=$(grep -E '^[[:space:]]*MARKETING_VERSION:' project.yml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
           echo "MARKETING_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "アプリのバージョン: $VERSION（ビルド番号 ${{ github.run_number }}）"
           # タグでのビルドなら、タグの番号と project.yml のバージョンが一致しているか確認する
