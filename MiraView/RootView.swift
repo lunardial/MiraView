@@ -178,7 +178,8 @@ struct LiveView: View {
                                     onPlay(index)
                                 }
                             } label: {
-                                ChannelRow(service: service, program: store.nowPlaying[service.id])
+                                ChannelRow(service: service, program: store.nowPlaying[service.id],
+                                           logoURL: store.logoURL(for: service))
                             }
                             .foregroundStyle(.primary)
                         }
@@ -215,16 +216,48 @@ struct MessageView: View {
     }
 }
 
+/// 局ロゴ。Mirakurunにロゴがない局や読み込み中は、リモコン番号を出す
+struct ChannelLogo: View {
+    let url: URL?
+    let service: MirakurunService
+    var width: CGFloat = 48
+    var height: CGFloat = 27
+
+    var body: some View {
+        Group {
+            if let url {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().interpolation(.high).scaledToFit()
+                    } else {
+                        fallback
+                    }
+                }
+            } else {
+                fallback
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+    }
+
+    private var fallback: some View {
+        Text(service.remoteControlKeyId.map(String.init) ?? "–")
+            .font(.headline.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .frame(width: width, height: height)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 3))
+    }
+}
+
 struct ChannelRow: View {
     let service: MirakurunService
     let program: String?
+    var logoURL: URL? = nil
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(service.remoteControlKeyId.map(String.init) ?? "–")
-                .font(.headline.monospacedDigit())
-                .frame(width: 32)
-                .foregroundStyle(.secondary)
+            ChannelLogo(url: logoURL, service: service)
             VStack(alignment: .leading, spacing: 2) {
                 Text(service.name)
                     .font(.body.weight(.semibold))

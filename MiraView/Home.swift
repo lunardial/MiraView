@@ -122,7 +122,8 @@ struct HomeView: View {
                                         Button {
                                             onPlayChannel(service.id)
                                         } label: {
-                                            LiveCard(service: service, program: channels.nowPrograms[service.id])
+                                            LiveCard(service: service, program: channels.nowPrograms[service.id],
+                                                     logoURL: channels.logoURL(for: service))
                                         }
                                         .buttonStyle(.plain)
                                     }
@@ -257,12 +258,15 @@ struct HomeView: View {
 struct LiveCard: View {
     let service: MirakurunService
     let program: MirakurunProgram?
+    var logoURL: URL? = nil
     var highlighted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                if let key = service.remoteControlKeyId {
+                if logoURL != nil {
+                    ChannelLogo(url: logoURL, service: service, width: 46, height: 26)
+                } else if let key = service.remoteControlKeyId {
                     Text("\(key)")
                         .font(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundStyle(.white)

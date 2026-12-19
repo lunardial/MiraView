@@ -99,6 +99,7 @@ struct MirakurunService: Decodable, Identifiable, Hashable {
     let type: Int
     let remoteControlKeyId: Int?
     let channel: MirakurunChannel?
+    let hasLogoData: Bool?    // 放送波から局ロゴを取得済みか
 
     var channelType: String { channel?.type ?? "OTHER" }
 }
@@ -146,6 +147,11 @@ struct MirakurunClient {
         let programs = try JSONDecoder().decode([MirakurunProgram].self, from: data)
         let now = Date()
         return programs.first { $0.startDate <= now && now < $0.endDate }
+    }
+
+    /// 局ロゴ（放送波に含まれるPNG）
+    func logoURL(for service: MirakurunService) -> URL {
+        baseURL.appendingPathComponent("api/services/\(service.id)/logo")
     }
 
     /// 無変換TS（decode=1 でMirakurun側のスクランブル解除を使う）
@@ -200,6 +206,11 @@ final class ChannelStore: ObservableObject {
             (order.firstIndex(of: $0) ?? 99, $0) < (order.firstIndex(of: $1) ?? 99, $1)
         }
         return keys.map { Section(id: $0, title: titles[$0] ?? $0, services: grouped[$0] ?? []) }
+    }
+
+    func logoURL(for service: MirakurunService) -> URL? {
+        guard service.hasLogoData == true, let client else { return nil }
+        return client.logoURL(for: service)
     }
 
     func load(baseURL: URL) async {

@@ -237,6 +237,7 @@ struct PlayerView: View {
                                     play()
                                 } label: {
                                     LiveCard(service: service, program: store.nowPrograms[service.id],
+                                             logoURL: store.logoURL(for: service),
                                              highlighted: i == index)
                                 }
                                 .buttonStyle(.plain)
@@ -245,6 +246,8 @@ struct PlayerView: View {
                         }
                         .padding(.horizontal)
                     }
+                    // 横スクロールは縦にも広がろうとするので、高さを中身の分に固定する（パネルを下端に置くため）
+                    .fixedSize(horizontal: false, vertical: true)
                     .onAppear {
                         proxy.scrollTo(current?.id, anchor: .center)
                     }
