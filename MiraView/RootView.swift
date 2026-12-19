@@ -33,7 +33,7 @@ struct MainTabView: View {
             LiveView(store: channels, openSettings: openSettings, reload: reloadChannels) { index in
                 playing = PlayerSelection(index: index)
             }
-            .tabItem { Label("ライブ", systemImage: "tv") }
+            .tabItem { Label("テレビ", systemImage: "tv") }
             .tag(MainTab.live)
 
             VideoView(store: videos, channelName: channelName, openSettings: openSettings)
@@ -147,7 +147,7 @@ struct LiveView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("ライブ")
+                .navigationTitle("テレビ")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { SettingsButton(action: openSettings) }
                 }
@@ -301,7 +301,7 @@ struct SettingsView: View {
                         Text(mirakurunResult).font(.footnote)
                     }
                 } header: {
-                    Text("Mirakurun（ライブ視聴）")
+                    Text("Mirakurun（テレビ視聴）")
                 } footer: {
                     Text("IPアドレスとポートを入力します（http:// は省略できます）。")
                 }

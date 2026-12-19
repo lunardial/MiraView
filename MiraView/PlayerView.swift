@@ -236,9 +236,9 @@ struct PlayerView: View {
                                     index = i
                                     play()
                                 } label: {
-                                    LiveCard(service: service, program: store.nowPrograms[service.id],
-                                             logoURL: store.logoURL(for: service),
-                                             highlighted: i == index)
+                                    PanelCard(service: service, program: store.nowPrograms[service.id],
+                                              logoURL: store.logoURL(for: service),
+                                              selected: i == index)
                                 }
                                 .buttonStyle(.plain)
                                 .id(service.id)
@@ -311,5 +311,88 @@ struct PlayerView: View {
                 withAnimation { showOverlay = false }
             }
         }
+    }
+}
+
+// MARK: - チャンネルパネルのカード（torne 風）
+// 上段：ロゴと放送局名の細い枠。下段：番組名と時間の枠で、残り時間を下からの色の帯で表す
+
+struct PanelCard: View {
+    let service: MirakurunService
+    let program: MirakurunProgram?
+    var logoURL: URL? = nil
+    var selected = false
+
+    private let width: CGFloat = 210
+    private let bodyHeight: CGFloat = 92
+    private let pink = Color(red: 0.86, green: 0.25, blue: 0.62)
+
+    var body: some View {
+        VStack(spacing: 4) {
+            // 放送局
+            HStack(spacing: 6) {
+                ChannelLogo(url: logoURL, service: service, width: 40, height: 22)
+                Text(service.name)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(white: 0.15))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(width: width, height: 32)
+            .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 6))
+
+            // 番組（残り時間の帯つき）
+            TimelineView(.everyMinute) { context in
+                let remaining = remainingFraction(at: context.date)
+                ZStack(alignment: .bottom) {
+                    Color.white
+                    // 残り時間ぶんだけ下から色を塗る（番組の終わりに近づくほど低くなる）
+                    Rectangle()
+                        .fill(selected ? Color(red: 0.55, green: 0.80, blue: 0.97)
+                                       : Color(red: 0.86, green: 0.93, blue: 0.45))
+                        .frame(height: bodyHeight * remaining)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(program?.name ?? "番組情報なし")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color(white: 0.1))
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Spacer(minLength: 0)
+                        if let program {
+                            HStack {
+                                Text("\(GuideFormat.time.string(from: program.startDate))〜\(GuideFormat.time.string(from: program.endDate))")
+                                Spacer(minLength: 4)
+                                Text(remainingText(program, at: context.date))
+                            }
+                            .font(.caption.monospacedDigit().weight(.medium))
+                            .foregroundStyle(Color(white: 0.2))
+                        }
+                    }
+                    .padding(8)
+                }
+                .frame(width: width, height: bodyHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .padding(3)
+        .overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: 9).stroke(pink, lineWidth: 3)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func remainingFraction(at now: Date) -> CGFloat {
+        guard let program else { return 0 }
+        let total = program.endDate.timeIntervalSince(program.startDate)
+        guard total > 0 else { return 0 }
+        return CGFloat(min(max(program.endDate.timeIntervalSince(now) / total, 0), 1))
+    }
+
+    private func remainingText(_ program: MirakurunProgram, at now: Date) -> String {
+        let minutes = Int(ceil(program.endDate.timeIntervalSince(now) / 60))
+        return minutes > 0 ? "あと\(minutes)分" : "まもなく終了"
     }
 }
