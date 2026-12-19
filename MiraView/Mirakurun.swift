@@ -182,6 +182,7 @@ final class ChannelStore: ObservableObject {
     /// 放送中の番組（時刻つき。ホームの進み具合バーに使う）
     @Published var nowPrograms: [Int64: MirakurunProgram] = [:]
     private var lastNowPlayingRefresh = Date.distantPast
+    private var lastProgramAttempt: [Int64: Date] = [:]
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published private(set) var client: MirakurunClient?
@@ -237,6 +238,37 @@ final class ChannelStore: ObservableObject {
         guard let client else { return }
         lastNowPlayingRefresh = Date()
         let targets = services
+        await withTaskGroup(of: (Int64, MirakurunProgram?).self) { group in
+            for service in targets {
+                group.addTask {
+                    let program = try? await client.currentProgram(for: service)
+                    return (service.id, program)
+                }
+            }
+            for await (id, program) in group {
+                if let program {
+                    nowPrograms[id] = program
+                    if let name = program.name { nowPlaying[id] = name }
+                }
+            }
+        }
+    }
+
+    /// 放送が終わった局だけ、次の番組を取り直す（画面を開いている間、数秒ごとに呼ぶ）。
+    /// 次の番組の情報がまだ来ていないこともあるので、同じ局は15秒（番組情報がない局は60秒）あけて再確認する
+    func refreshEndedPrograms() async {
+        guard let client else { return }
+        let now = Date()
+        let targets = visibleServices.filter { service in
+            let program = nowPrograms[service.id]
+            let ended = program.map { $0.endDate <= now } ?? true
+            guard ended else { return false }
+            let wait: TimeInterval = program == nil ? 60 : 15
+            if let last = lastProgramAttempt[service.id], now.timeIntervalSince(last) < wait { return false }
+            return true
+        }
+        guard !targets.isEmpty else { return }
+        for service in targets { lastProgramAttempt[service.id] = now }
         await withTaskGroup(of: (Int64, MirakurunProgram?).self) { group in
             for service in targets {
                 group.addTask {

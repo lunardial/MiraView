@@ -50,6 +50,13 @@ struct HomeView: View {
             // 他のタブから戻ってきたとき、番組が切り替わっていれば放送中の情報を取り直す
             Task { await channels.refreshNowPlayingIfStale() }
         }
+        .task {
+            // ホームを表示している間は5秒ごとに、放送が終わった局の次の番組を取り直す
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                await channels.refreshEndedPrograms()
+            }
+        }
         .sheet(item: $selection) { selection in
             ProgramDetailView(program: selection.program, channel: selection.channel,
                               reserves: reserves, onPlay: onPlayChannel)
@@ -282,7 +289,7 @@ struct LiveCard: View {
                 .font(.headline)
                 .lineLimit(2, reservesSpace: true)
             if let program {
-                TimelineView(.everyMinute) { context in
+                TimelineView(.periodic(from: .now, by: 5)) { context in
                     let total = program.endDate.timeIntervalSince(program.startDate)
                     let done = context.date.timeIntervalSince(program.startDate)
                     ProgressView(value: total > 0 ? min(max(done / total, 0), 1) : 0)

@@ -157,6 +157,13 @@ struct PlayerView: View {
             UIApplication.shared.isIdleTimerDisabled = true
             play()
         }
+        .task {
+            // 視聴中は5秒ごとに、放送が終わった局の次の番組を取り直す（パネルと上の番組名に反映）
+            while !Task.isCancelled {
+                await store.refreshEndedPrograms()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
         .onDisappear {
             hideTask?.cancel()
             player.stop()
@@ -343,7 +350,7 @@ struct PanelCard: View {
             .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 6))
 
             // 番組（残り時間の帯つき）
-            TimelineView(.everyMinute) { context in
+            TimelineView(.periodic(from: .now, by: 5)) { context in
                 let remaining = remainingFraction(at: context.date)
                 ZStack(alignment: .bottom) {
                     Color.white
