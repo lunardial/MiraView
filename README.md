@@ -3,7 +3,7 @@
 自宅の Mirakurun から無変換TSを直接受けて、iPhone / iPad でテレビを見るためのアプリです（iOS / iPadOS 26 以降）。
 Android TV 向けの [Komorebi](https://github.com/BeerEgg2001/Komorebi) に着想を得ていますが、コードは新しく書いています。
 
-## できること（v0.2）
+## できること（v1.0.0）
 
 - Mirakurun のアドレス設定と接続テスト
 - チャンネル一覧（地デジ / BS / CS、局ロゴ・放送中の番組名つき）
@@ -21,6 +21,16 @@ Android TV 向けの [Komorebi](https://github.com/BeerEgg2001/Komorebi) に着�
 まだできないこと：字幕、音声切り替え（二か国語）
 
 ---
+
+## 0. 完成版をダウンロードする
+
+完成版は GitHub の [Releases](../../releases) に置いてあります。最新版の `MiraView-vX.Y.Z.ipa` をダウンロードして、「2. Windows から iPhone / iPad に入れる」に進んでください。自分でビルドする必要はありません。
+
+### 新しいバージョンを出すとき
+
+1. `project.yml` の `MARKETING_VERSION` を上げる（不具合の修正なら 1.0.1、機能の追加なら 1.1.0 のように）
+2. 必要なら `docs/releases/vX.Y.Z.md` にリリースノートを書く（なければ変更履歴から自動で作られます）
+3. 同じ番号のタグ（例：`v1.1.0`）を付けて GitHub に送る。Actions がビルドして、Releases に .ipa を置きます
 
 ## 1. GitHub でビルドする（Mac は不要）
 
@@ -59,3 +69,7 @@ Sideloadly か AltStore のどちらかを使います。手軽なのは Sideloa
 - Mirakurun の `server.yml` の `allowIPv4CidrRanges` に、iPhone のいる LAN（例：`192.168.1.0/24`）が入っているか確認する。
 - iPhone の 設定 → MiraView → ローカルネットワーク がオンになっているか確認する。
 - 映像が途切れる場合は `PlayerView.swift` の `network-caching` を 300 → 1000 などに増やす。
+
+## 使用しているソフトウェア
+
+- [MobileVLCKit](https://code.videolan.org/videolan/VLCKit)（LGPL-2.1）：放送のTS（MPEG-2）の再生に使っています。
