@@ -130,9 +130,13 @@ struct PlayerView: View {
                             let dx = value.translation.width
                             let dy = value.translation.height
                             if abs(dx) > abs(dy) {
-                                if dx < -60 { change(by: -1) } else if dx > 60 { change(by: +1) }
-                            } else {
-                                if dy < -60 { setPanel(true) } else if dy > 60 { setPanel(false) }
+                                // iOS の慣習どおり、右→左で次、左→右で前のチャンネル
+                                if dx < -60 { change(by: +1) } else if dx > 60 { change(by: -1) }
+                            } else if dy < -60 {
+                                setPanel(true)
+                            } else if dy > 60 {
+                                // パネルが出ていれば閉じる。出ていなければ視聴を終えて元の画面に戻る
+                                if showPanel { setPanel(false) } else { dismiss() }
                             }
                         }
                 )
@@ -195,11 +199,6 @@ struct PlayerView: View {
                     Button { change(by: -1) } label: {
                         Image(systemName: "chevron.left.circle.fill")
                     }
-                    Button { setPanel(true) } label: {
-                        Image(systemName: "rectangle.grid.1x2.fill")
-                            .font(.system(size: 28))
-                            .frame(width: 44, height: 44)
-                    }
                     Button { change(by: +1) } label: {
                         Image(systemName: "chevron.right.circle.fill")
                     }
@@ -254,9 +253,11 @@ struct PlayerView: View {
                     }
                 }
             }
-            .padding(.vertical, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            // 映像を暗くしすぎないよう、パネルの裏だけに薄い影を敷く
             .background(
-                LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .center)
+                LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()
             )
             // パネルの上で下にスワイプしても閉じる
@@ -268,11 +269,17 @@ struct PlayerView: View {
                 }
             )
         }
+        // 画面の下端に寄せる
+        .ignoresSafeArea(.container, edges: .bottom)
         .environment(\.colorScheme, .dark)
     }
 
     private func setPanel(_ visible: Bool) {
-        withAnimation(.easeOut(duration: 0.25)) { showPanel = visible }
+        withAnimation(.easeOut(duration: 0.25)) {
+            showPanel = visible
+            // パネルを出すときは上の情報表示（暗い帯）を消して、映像を見やすくする
+            if visible { showOverlay = false }
+        }
         if visible {
             Task { await store.refreshNowPlayingIfStale() }
         }
@@ -281,6 +288,8 @@ struct PlayerView: View {
     private func play() {
         guard let current else { return }
         player.play(url: client.streamURL(for: current))
+        // パネルから選んだときは、パネルの番組名で分かるので上の情報表示は出さない
+        guard !showPanel else { return }
         withAnimation { showOverlay = true }
         scheduleHide()
     }

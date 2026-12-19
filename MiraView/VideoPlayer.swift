@@ -220,7 +220,11 @@ struct VideoPlayerView: View {
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
-                        .onChanged { _ in
+                        .onChanged { value in
+                            // 指が動いたら長押し（2倍速）ではなくスワイプとして扱う
+                            if hypot(value.translation.width, value.translation.height) > 20 {
+                                longPressTask?.cancel()
+                            }
                             guard !pressStarted else { return }
                             pressStarted = true
                             longPressTask = Task { @MainActor in
@@ -238,8 +242,14 @@ struct VideoPlayerView: View {
                                 player.setRate(1)
                                 return
                             }
-                            let moved = hypot(value.translation.width, value.translation.height)
-                            guard moved < 20 else { return }
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            // 下スワイプで再生を終えて元の画面に戻る
+                            if dy > 80 && abs(dy) > abs(dx) {
+                                dismiss()
+                                return
+                            }
+                            guard hypot(dx, dy) < 20 else { return }
                             handleTap(at: value.location, width: geo.size.width)
                         }
                 )
